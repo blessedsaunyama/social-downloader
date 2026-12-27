@@ -30,6 +30,7 @@ dependencies = ["yt-dlp>=2024.1.0"]
 
 [project.urls]
 Homepage = "https://saunymabt.dev"
+Repository = "https://github.com/blessedsaunyama/social-downloader"
 
 [project.scripts]
 sd = "social_dl.cli:main"

@@ -16,7 +16,7 @@ pip install .
 ```
 **Or straight from GitHub (once published):**
 ```powershell
-pip install git+https://github.com/<your-username>/social-downloader.git
+pip install git+https://github.com/blessedsaunyama/social-downloader.git
 ```
 > Optional: `pipx install .` installs it in an isolated environment (install `pipx` first with `pip install pipx`).
 
