@@ -114,7 +114,7 @@ Powered by `yt-dlp`'s extractors. Status reflects [yt-dlp's supported sites list
 
 | Platform | Direct links | Channel / profile / playlist | Login cookies |
 |---|---|---|---|
-| **Facebook** (Reels, videos, ads) | ✅ | page/video lists via yt-dlp | Usually yes |
+| **Facebook** (Reels, videos, ads) | ✅ | ❌ `/reels/` tab — use `collect.js` | Usually yes |
 | **YouTube** (videos, Shorts, playlists, channels) | ✅ | ✅ best support (`/@channel/videos`, `/@channel/shorts`, `/playlist`) | Only for age-restricted / private / high-res |
 | **TikTok** (videos, `vm.tiktok.com`, LIVE) | ✅ | ✅ `tiktok:user` (`@creator`) | Often yes |
 | **Instagram** (posts, Reels, Stories, tags) | ✅ | ⚠️ profile extractor currently marked broken | Yes |
@@ -353,6 +353,7 @@ Output legend: `[ OK ]` new file(s) with size and elapsed time · `[SKIP]` alrea
 | Symptom | Fix |
 |---|---|
 | Does `sd --list` need cookies? | No. `--list` uses **no cookies**, so public channels list fine; private or login-only channels may list empty. Results are appended to `listed.txt` (or `--list-file PATH`) as `title \| id \| url`, and `sd listed.txt` downloads them. For private channels, use `sd <channel URL>` with cookies instead. |
+| Can I paste a Facebook `/reels/` page link like a YouTube channel? | No. `yt-dlp` handles single Facebook Reel/video links, but has no extractor for a page's Reels, Videos or Posts tab — `sd` shows a hint instead of an error. Open the tab, scroll, run `sd --collector` (or paste `collect.js` in the console), then paste the copied links into `urls.txt` and run `sd`. |
 | Does this work on macOS and Linux too? | Yes, same package and `pip install` command. Folder paths use `/` instead of `\`, `--set-home` / `--set-out` write to `~/.bashrc` or `~/.zshrc`, and `-b` accepts the browsers installed there (`chrome`, `firefox`, `safari`, ...). On Linux, browser cookies may need `python3-keyring` and `python3-pycryptodome`. |
 | `urls.txt`, `cookies.txt`, or `downloads/` is missing | No setup needed: `urls.txt` is auto-created with instructions; `cookies.txt` / `cookies/` are optional — without them `sd` falls back to browser cookies (`-b chrome` by default) or anonymous access for public content; `downloads/`, `clean.txt`, `archive.txt`, and `failed.txt` are auto-created when needed. Only a missing `--home` / input file triggers the disconnected-path prompt (`Enter` retry, `w` wait, `q` quit). |
 | Login / private-content errors | Re-export `cookies.txt`, or use `-b chrome`/`-b edge` with the browser closed |

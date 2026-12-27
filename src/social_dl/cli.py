@@ -342,6 +342,14 @@ def id_from_url(url: str) -> str | None:
     return None
 
 
+def is_fb_tab(url: str) -> bool:
+    """Facebook page tabs like /<page>/reels/ have no yt-dlp listing extractor."""
+    if site_of(url) != "facebook":
+        return False
+    parts = urllib.parse.urlparse(url).path.rstrip("/").lower().split("/")
+    return len(parts) >= 2 and parts[-1] in ("reels", "videos", "posts")
+
+
 def existing_for_id(site_dir: Path, rid: str | None) -> list[Path]:
     """Find files whose names begin with this link's ID."""
     if not rid or not site_dir.exists():
@@ -599,6 +607,16 @@ def main() -> None:
         pct = int(done_before / total * 100)
         print(f"{progress_bar(done_before, total)}  {pct:3d}%  |  OK {ok}  SKIP {skipped}  FAIL {failed}")
         print(f"==> [{i}/{total}] {url}")
+
+        if is_fb_tab(url):
+            skipped += 1
+            i += 1
+            print_box(
+                "[SKIP] Facebook page tabs cannot be listed from a link.\n"
+                "  Open the Reels tab in your browser, scroll, then run: sd --collector\n"
+                "  Paste the copied links into urls.txt and run: sd"
+            )
+            continue
 
         site = args.site or site_of(url)
         site_dir = out_root / site
