@@ -10,13 +10,13 @@ A clean, cross-platform **yt-dlp** CLI for downloading Reels, videos, Shorts, au
 
 Python 3.10+ is required once; after that you never type `python` to run the app.
 
-**From this folder (Windows / Linux / Mac):**
-```powershell
-pip install .
-```
-**Or straight from GitHub (once published):**
+**Install straight from the public GitHub repo (Windows / Linux / Mac):**
 ```powershell
 pip install git+https://github.com/blessedsaunyama/social-downloader.git
+```
+**Or from a local clone of this folder:**
+```powershell
+pip install .
 ```
 > Optional: `pipx install .` installs it in an isolated environment (install `pipx` first with `pip install pipx`).
 
@@ -27,15 +27,21 @@ This installs two commands on your PATH — **`sd`** (short) and **`social-dl`**
 cd C:\path\to\my-downloads
 sd
 ```
-Or keep all your links/cookies/downloads in one fixed folder:
+The app is installed globally, but its **data files live in the folder you run it from**: `urls.txt` and `cookies.txt` are read there, and `downloads\<site>\`, `clean.txt`, `archive.txt`, and `failed.txt` are created there. So put your `urls.txt` / `cookies.txt` in that folder first, or `cd` into your existing `reels` folder and run `sd`.
+
+To use one fixed folder for everything no matter where you run the command:
 ```powershell
 sd --home C:\path\to\reels-data
 ```
-(You can also set `SOCIAL_DL_HOME` as an environment variable.)
+Or set it once for all future terminals:
+```powershell
+setx SOCIAL_DL_HOME "C:\path\to\reels-data"
+```
+Then plain `sd` from anywhere uses that folder's `urls.txt`, `cookies.txt`, and `downloads\`.
 
-**Default behavior:** `sd` reads `urls.txt` from the current folder (or `--home`), deduplicates links into `clean.txt`, checks each link's expected file on disk **before** downloading (name, size, and format), saves videos to `downloads\<site>\`, remembers channel IDs in `archive.txt`, and prints `[ OK ] / [SKIP] / [FAIL]` plus a final summary.
+**Default behavior:** `sd` cleans/deduplicates links into `clean.txt`, checks each link's expected file on disk **before** downloading (name, size, and format), saves videos to `downloads\<site>\`, remembers channel IDs in `archive.txt`, and prints `[ OK ] / [SKIP] / [FAIL]` plus a final summary.
 
-Running from source without installing also works: `sd` (or `python -m social_dl.cli`).
+Running from source without installing also works: `python dl.py` (or `python -m social_dl.cli`).
 
 ---
 
