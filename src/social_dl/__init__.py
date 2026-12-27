@@ -1,4 +1,4 @@
-"""Social Downloader - universal social video/Reels CLI built on yt-dlp.
+"""Social Downloader - download social videos and Reels via yt-dlp.
 
 Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
 """

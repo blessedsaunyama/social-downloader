@@ -1,9 +1,4 @@
-"""Universal social video / Reels downloader built on yt-dlp.
-
-Supports direct links (Facebook, Instagram, TikTok, X/Twitter, YouTube, and
-1600+ other yt-dlp sites), channel / profile / playlist URLs, and cookie-based
-login sessions. Prints clear per-item status and handles offline networks
-gracefully.
+"""Social Downloader - download videos, Reels, audio and channels via yt-dlp.
 
 Developed by Blessed Tanaka Saunyama
 https://saunymabt.dev
@@ -23,27 +18,38 @@ from pathlib import Path
 
 from . import __author__, __version__, __website__
 
-# ====== SETTINGS (edit these) ======
-URLS_FILE = "urls.txt"           # default input list (one or many links per line)
-OUTPUT_DIR = "downloads"         # videos saved in downloads/<site>/
-COOKIES_DIR = "cookies"          # optional per-site cookies, e.g. cookies/tiktok.txt
-COOKIES_FILE = "cookies.txt"     # fallback cookie file (used for Facebook / legacy)
-COOKIES_FROM_BROWSER = "chrome"  # "chrome", "edge", "firefox", ... or "" to disable
-# ID first so every link maps directly to its expected filename (offline check)
-OUTPUT_TEMPLATE = "%(id)s_%(uploader).40s_%(title).70s.%(ext)s"
-# ===================================
+URLS_FILE = "urls.txt"
+LIST_FILE = "listed.txt"
+OUTPUT_DIR = "downloads"
+COOKIES_DIR = "cookies"
+COOKIES_FILE = "cookies.txt"
+COOKIES_FROM_BROWSER = "chrome"
 
-# Runtime data folder: current directory by default, overridable with
-# SOCIAL_DL_HOME or --home. Set at the start of main().
+# ID first so links map to filenames without network access
+OUTPUT_TEMPLATE = "%(id)s_%(uploader).40s_%(title).70s.%(ext)s"
+
+# Resolved at the start of main()
 BASE = Path.cwd()
 
 SITE_NAMES = {
-    "facebook.com": "facebook", "fb.com": "facebook", "fb.watch": "facebook",
-    "instagram.com": "instagram", "tiktok.com": "tiktok", "vm.tiktok.com": "tiktok",
-    "x.com": "x", "twitter.com": "x", "fxtwitter.com": "x",
-    "youtube.com": "youtube", "youtu.be": "youtube", "m.youtube.com": "youtube",
-    "threads.net": "threads", "vimeo.com": "vimeo", "reddit.com": "reddit",
-    "pinterest.com": "pinterest", "twitch.tv": "twitch", "linkedin.com": "linkedin",
+    "facebook.com": "facebook",
+    "fb.com": "facebook",
+    "fb.watch": "facebook",
+    "instagram.com": "instagram",
+    "tiktok.com": "tiktok",
+    "vm.tiktok.com": "tiktok",
+    "x.com": "x",
+    "twitter.com": "x",
+    "fxtwitter.com": "x",
+    "youtube.com": "youtube",
+    "youtu.be": "youtube",
+    "m.youtube.com": "youtube",
+    "threads.net": "threads",
+    "vimeo.com": "vimeo",
+    "reddit.com": "reddit",
+    "pinterest.com": "pinterest",
+    "twitch.tv": "twitch",
+    "linkedin.com": "linkedin",
 }
 
 OFFLINE_MSG = (
@@ -54,7 +60,7 @@ OFFLINE_MSG = (
 
 
 def clean_urls(text: str) -> list[str]:
-    """Extract URLs from messy pasted text and remove duplicates, keeping order."""
+    """Extract unique URLs from pasted text, keeping order."""
     found = re.findall(r"https?://[^\s\"'<>]+", text)
     seen = set()
     urls = []
@@ -67,7 +73,7 @@ def clean_urls(text: str) -> list[str]:
 
 
 def site_of(url: str) -> str:
-    """Short, folder-safe platform name for a URL."""
+    """Folder-safe platform name for a URL."""
     host = urllib.parse.urlparse(url).netloc.lower().split(":")[0]
     for part in (host, host.removeprefix("www."), host.removeprefix("m.")):
         if part in SITE_NAMES:
@@ -77,7 +83,7 @@ def site_of(url: str) -> str:
 
 
 def is_online() -> bool:
-    """Quick, quiet connectivity check (no exceptions, no noise)."""
+    """Check connectivity without raising or printing."""
     for host in ("1.1.1.1", "8.8.8.8"):
         try:
             with socket.create_connection((host, 443), timeout=3):
@@ -98,7 +104,7 @@ def print_box(message: str) -> None:
 
 
 def wait_for_path(path: Path, label: str, create: bool = False) -> bool:
-    """Wait politely if a drive/folder is disconnected; never crash with a traceback."""
+    """Retry or wait when a drive or folder is unavailable."""
     while True:
         try:
             if create:
@@ -138,16 +144,22 @@ def wait_for_path(path: Path, label: str, create: bool = False) -> bool:
             return True
 
 
-def safe_write(path: Path, text: str) -> bool:
-    """Write text, waiting politely if the drive/parent folder disappears."""
+def safe_write(path: Path, text: str, append: bool = False) -> bool:
+    """Write or append text, waiting if the drive disappears."""
+    mode = "a" if append else "w"
+
+    def write() -> None:
+        with path.open(mode, encoding="utf-8") as f:
+            f.write(text)
+
     try:
-        path.write_text(text, encoding="utf-8")
+        write()
         return True
     except OSError:
         print(f"  ! Could not write {path.name} (drive disconnected?).")
         if wait_for_path(path.parent, "Drive / folder", create=True):
             try:
-                path.write_text(text, encoding="utf-8")
+                write()
                 return True
             except OSError as e:
                 print(f"  ! Still cannot write {path.name}: {e}")
@@ -221,7 +233,7 @@ def ensure_ytdlp(base: Path) -> list[str]:
 
 
 def check_cookies(cookies_file: Path) -> None:
-    """Warn if a Netscape cookie file has no unexpired Facebook/social cookies."""
+    """Warn if a Netscape cookie file has expired or no valid cookies."""
     now = int(time.time())
     valid = expired = 0
     try:
@@ -249,7 +261,7 @@ def check_cookies(cookies_file: Path) -> None:
 
 
 def cookie_args_for(url: str, browser: str, use_cookies: bool) -> list[str]:
-    """Pick per-site cookie file, fallback cookies.txt, or browser cookies."""
+    """Choose per-site cookie file, cookies.txt, or browser cookies."""
     if not use_cookies:
         return []
     site = site_of(url)
@@ -307,21 +319,21 @@ def snapshot(folder: Path) -> dict[Path, tuple[int, int]]:
 
 
 def id_from_url(url: str) -> str | None:
-    """Extract the video ID from a link so the expected filename is known offline."""
+    """Get the video ID from a link so filenames can be checked offline."""
     patterns = (
-        r"/reel/(\d+)",                       # Facebook Reel / TikTok numeric / Instagram numeric
-        r"/video/(\d+)",                      # TikTok / Facebook video
-        r"/videos/(\d+)",                     # Facebook video
-        r"[?&]v=([\w-]{11})",                 # YouTube watch
-        r"/shorts/([\w-]{11})",               # YouTube Shorts
-        r"/live/([\w-]{11})",                 # YouTube live
-        r"/embed/([\w-]{11})",                # YouTube embed
-        r"youtu\.be/([\w-]{11})",             # YouTube short link
-        r"/status/(\d+)",                     # X / Twitter post
-        r"/reel/([\w-]{6,})",                 # Instagram Reel shortcode
-        r"/p/([\w-]{6,})",                    # Instagram post shortcode
-        r"/tv/([\w-]{6,})",                   # Instagram TV shortcode
-        r"vimeo\.com/(\d+)",                  # Vimeo
+        r"/reel/(\d+)",                    # Facebook / TikTok / Instagram numeric
+        r"/video/(\d+)",                   # TikTok / Facebook
+        r"/videos/(\d+)",                  # Facebook
+        r"[?&]v=([\w-]{11})",              # YouTube watch
+        r"/shorts/([\w-]{11})",            # YouTube Shorts
+        r"/live/([\w-]{11})",              # YouTube live
+        r"/embed/([\w-]{11})",             # YouTube embed
+        r"youtu\.be/([\w-]{11})",          # YouTube short link
+        r"/status/(\d+)",                  # X / Twitter
+        r"/reel/([\w-]{6,})",              # Instagram Reel
+        r"/p/([\w-]{6,})",                 # Instagram post
+        r"/tv/([\w-]{6,})",                # Instagram TV
+        r"vimeo\.com/(\d+)",               # Vimeo
     )
     for pattern in patterns:
         m = re.search(pattern, url, re.IGNORECASE)
@@ -331,20 +343,21 @@ def id_from_url(url: str) -> str | None:
 
 
 def existing_for_id(site_dir: Path, rid: str | None) -> list[Path]:
-    """Find files saved for this link's ID (template starts with <id>_)."""
+    """Find files whose names begin with this link's ID."""
     if not rid or not site_dir.exists():
         return []
     try:
         return sorted(
             p for p in site_dir.iterdir()
-            if p.is_file() and (p.stem == rid or p.name.startswith(rid + "_") or p.name.startswith(rid + "."))
+            if p.is_file()
+            and (p.stem == rid or p.name.startswith(rid + "_") or p.name.startswith(rid + "."))
         )
     except OSError:
         return []
 
 
 def probe_metadata(url: str, ytdlp: list[str], cookie_args: list[str], audio: bool) -> dict | None:
-    """Ask yt-dlp for expected ext/size without downloading (used to verify existing files)."""
+    """Get expected extension and size from yt-dlp without downloading."""
     cmd = ytdlp + [
         "--simulate",
         "--no-playlist",
@@ -368,9 +381,7 @@ def probe_metadata(url: str, ytdlp: list[str], cookie_args: list[str], audio: bo
         return None
 
 
-# User-supplied files that mark a folder as a local data folder.
-# Generated files (clean.txt, archive.txt, failed.txt) are deliberately excluded
-# so running `sd` in an empty folder does not hijack the permanent data folder later.
+# Only user-supplied files count as local data; generated files don't
 LOCAL_DATA_MARKERS = (URLS_FILE, COOKIES_FILE, COOKIES_DIR)
 
 
@@ -418,6 +429,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  sd --list https://www.youtube.com/@SomeChannel/videos\n"
             "  sd --audio https://www.youtube.com/watch?v=VIDEO_ID\n"
             "  sd failed.txt\n"
+            "  sd --list https://www.youtube.com/@SomeChannel/videos\n"
+            "  sd listed.txt\n"
             "  sd --set-home C:\\path\\to\\reels-data\n"
             "  sd --set-out D:\\Videos\n"
         ),
@@ -440,14 +453,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--no-cookies", action="store_true", help="Do not use any cookies")
     parser.add_argument("--audio", action="store_true", help="Extract audio only (MP3)")
-    parser.add_argument("--list", action="store_true", help="List items without downloading")
+    parser.add_argument(
+        "--list", action="store_true",
+        help="List channel items and append them to a text file",
+    )
+    parser.add_argument(
+        "--list-file", metavar="PATH",
+        help=f"File for --list results (default: {LIST_FILE} in the data folder)",
+    )
     parser.add_argument(
         "-s", "--site", metavar="NAME",
         help="Force output subfolder name (default: auto-detected from URL)",
     )
     parser.add_argument(
         "--home", metavar="PATH",
-        help="Data folder for urls.txt, cookies.txt, archive.txt (overrides local files and SOCIAL_DL_HOME)",
+        help="Data folder for urls.txt, cookies.txt, archive.txt (overrides local and saved defaults)",
     )
     parser.add_argument(
         "-o", "--out", metavar="PATH",
@@ -461,8 +481,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--set-out", metavar="PATH",
         help="Permanently save the default downloads folder (sets SOCIAL_DL_DOWNLOADS) and exit",
     )
-    parser.add_argument("--collector", action="store_true", help="Print the Facebook Reels browser console collector (collect.js)")
-    parser.add_argument("--version", action="version", version=f"Social Downloader {__version__} - {__author__} ({__website__})")
+    parser.add_argument(
+        "--collector", action="store_true",
+        help="Print the Facebook Reels browser console collector (collect.js)",
+    )
+    parser.add_argument(
+        "--version", action="version",
+        version=f"Social Downloader {__version__} - {__author__} ({__website__})",
+    )
     return parser
 
 
@@ -513,9 +539,10 @@ def main() -> None:
         urls_path = BASE / URLS_FILE
         label = URLS_FILE
         if not urls_path.exists():
-            safe_write(urls_path,
+            safe_write(
+                urls_path,
                 "# Paste any supported video / Reel / channel links here (messy format is OK).\n"
-                "# Example: https://www.facebook.com/reel/1234567890/\n"
+                "# Example: https://www.facebook.com/reel/1234567890/\n",
             )
             print_box(f"Created {URLS_FILE}. Paste links into it and run: sd")
             return
@@ -529,11 +556,16 @@ def main() -> None:
         print_box("No valid URLs found.\n  Paste links into urls.txt or pass them after: sd")
         return
 
-    browser = "none" if args.no_cookies else ("" if (args.browser or "").lower() == "none" else (args.browser or COOKIES_FROM_BROWSER).strip())
+    browser = (args.browser or COOKIES_FROM_BROWSER).strip()
+    if args.no_cookies:
+        browser = "none"
+    elif browser.lower() == "none":
+        browser = ""
 
     custom_out = args.out or os.environ.get("SOCIAL_DL_DOWNLOADS")
     out_root = Path(custom_out).expanduser().resolve() if custom_out else BASE / OUTPUT_DIR
-    if not wait_for_path(out_root, "Downloads folder", create=True):
+    list_path = Path(args.list_file).expanduser().resolve() if args.list_file else BASE / LIST_FILE
+    if not args.list and not wait_for_path(out_root, "Downloads folder", create=True):
         return
     cleaned_path = BASE / "clean.txt"
     safe_write(cleaned_path, "\n".join(urls) + "\n")
@@ -574,8 +606,7 @@ def main() -> None:
         online = is_online()
         cookie_args = [] if args.list else cookie_args_for(url, browser, not args.no_cookies)
 
-        # Pre-download check: does a file for this link's name/ID already exist?
-        # Verify size and format before deciding to skip or re-download.
+        # Check by ID first, then verify size and extension against yt-dlp metadata
         existing = existing_for_id(site_dir, rid) if not args.list else []
         if existing:
             meta = probe_metadata(url, ytdlp, cookie_args, args.audio) if online else None
@@ -611,7 +642,8 @@ def main() -> None:
             print_box(OFFLINE_MSG + f"\n  {remaining} URL(s) need a connection (none matched files on disk).")
             break
 
-        print("    check: no matching file on disk -- downloading")
+        action = "listing" if args.list else "downloading"
+        print(f"    check: no matching file on disk -- {action}")
         cmd = ytdlp + [
             "-o", str(site_dir / OUTPUT_TEMPLATE),
             "--continue",
@@ -636,9 +668,13 @@ def main() -> None:
         t0 = time.monotonic()
 
         try:
-            site_dir.mkdir(exist_ok=True)
+            if not args.list:
+                site_dir.mkdir(exist_ok=True)
             before = snapshot(site_dir)
-            result = subprocess.run(cmd)
+            if args.list:
+                result = subprocess.run(cmd, capture_output=True, text=True)
+            else:
+                result = subprocess.run(cmd)
             after = snapshot(site_dir)
         except FileNotFoundError:
             print("\nERROR: yt-dlp could not be run. Install with: pip install -U yt-dlp")
@@ -658,14 +694,24 @@ def main() -> None:
         if result.returncode != 0:
             failed += 1
             failed_urls.append(url)
+            if args.list and result.stderr.strip():
+                print(result.stderr.strip())
             print(f"[FAIL] exit {result.returncode} after {fmt_duration(elapsed)} -- {url}")
             if not is_online():
                 remaining = total - i
                 print_box(OFFLINE_MSG + (f"\n  Stopped early; {remaining} URL(s) not attempted." if remaining else ""))
                 break
         elif args.list:
+            lines = [ln for ln in result.stdout.splitlines() if " | " in ln]
+            stamp = time.strftime("%Y-%m-%d %H:%M")
+            header = f"# {stamp} {site} listing ({len(lines)} item(s))"
+            safe_write(list_path, header + "\n" + "\n".join(lines) + "\n", append=True)
+            for line in lines[:20]:
+                print(line)
+            if len(lines) > 20:
+                print(f"  ... {len(lines) - 20} more")
             ok += 1
-            print(f"[LIST] completed in {fmt_duration(elapsed)}")
+            print(f"[LIST] {len(lines)} item(s) appended to {list_path.name} ({fmt_duration(elapsed)})")
         elif changed:
             ok += 1
             added = sum(after[p][0] - before.get(p, (0, 0))[0] for p in changed)
