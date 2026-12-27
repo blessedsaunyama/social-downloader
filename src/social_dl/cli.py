@@ -412,7 +412,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--home", metavar="PATH",
-        help="Folder for urls.txt, cookies.txt, downloads/, archive.txt (default: current folder or SOCIAL_DL_HOME)",
+        help="Folder for urls.txt, cookies.txt, archive.txt (default: current folder or SOCIAL_DL_HOME)",
+    )
+    parser.add_argument(
+        "-o", "--out", metavar="PATH",
+        help="Downloads folder (default: <data folder>/downloads or SOCIAL_DL_DOWNLOADS)",
     )
     parser.add_argument("--collector", action="store_true", help="Print the Facebook Reels browser console collector (collect.js)")
     parser.add_argument("--version", action="version", version=f"Social Downloader {__version__} - {__author__} ({__website__})")
@@ -470,8 +474,9 @@ def main() -> None:
 
     browser = "none" if args.no_cookies else ("" if (args.browser or "").lower() == "none" else (args.browser or COOKIES_FROM_BROWSER).strip())
 
-    out_root = BASE / OUTPUT_DIR
-    if not wait_for_path(out_root, "Output folder", create=True):
+    custom_out = args.out or os.environ.get("SOCIAL_DL_DOWNLOADS")
+    out_root = Path(custom_out).expanduser().resolve() if custom_out else BASE / OUTPUT_DIR
+    if not wait_for_path(out_root, "Downloads folder", create=True):
         return
     cleaned_path = BASE / "clean.txt"
     safe_write(cleaned_path, "\n".join(urls) + "\n")
@@ -480,7 +485,7 @@ def main() -> None:
     print_box(
         f"Social Downloader v{__version__}  |  {total} URL(s) from {label}\n"
         f"  {__author__}  -  {__website__}\n"
-        f"  Output: {out_root.name}\\<site>\\    Clean list: {cleaned_path.name}"
+        f"  Downloads: {out_root}\\<site>\\    Clean list: {cleaned_path.name}"
     )
     if not args.no_cookies:
         fallback = BASE / COOKIES_FILE
@@ -582,7 +587,7 @@ def main() -> None:
             sys.exit(1)
         except OSError:
             print_box("Drive / output path disconnected while downloading.")
-            if not wait_for_path(out_root, "Output folder", create=True):
+            if not wait_for_path(out_root, "Downloads folder", create=True):
                 break
             print("  Path is back. Retrying this URL...\n")
             continue

@@ -29,15 +29,28 @@ sd
 ```
 The app is installed globally, but its **data files live in the folder you run it from**: `urls.txt` and `cookies.txt` are read there, and `downloads\<site>\`, `clean.txt`, `archive.txt`, and `failed.txt` are created there. So put your `urls.txt` / `cookies.txt` in that folder first, or `cd` into your existing `reels` folder and run `sd`.
 
-To use one fixed folder for everything no matter where you run the command:
+### Setting default folders (no need to `cd` or copy files)
+
+**One data folder for links, cookies, and downloads — persistent for all new terminals:**
 ```powershell
-sd --home C:\path\to\reels-data
+setx SOCIAL_DL_HOME "C:\Users\sauny\Documents\Code\scripts\reels"
 ```
-Or set it once for all future terminals:
+Or just for one run:
 ```powershell
-setx SOCIAL_DL_HOME "C:\path\to\reels-data"
+sd --home C:\Users\sauny\Documents\Code\scripts\reels
 ```
-Then plain `sd` from anywhere uses that folder's `urls.txt`, `cookies.txt`, and `downloads\`.
+
+**Separate downloads folder** (keep `urls.txt` & `cookies.txt` in the data folder, save videos elsewhere):
+```powershell
+setx SOCIAL_DL_DOWNLOADS "D:\Videos"
+```
+Or per run:
+```powershell
+sd --out D:\Videos
+```
+Videos then go to `D:\Videos\<site>\`. Precedence: `--out` > `SOCIAL_DL_DOWNLOADS` > `<data folder>\downloads`. Likewise `--home` > `SOCIAL_DL_HOME` > current folder.
+
+> `setx` takes effect in **newly opened** terminals (not the one you ran it in).
 
 **Default behavior:** `sd` cleans/deduplicates links into `clean.txt`, checks each link's expected file on disk **before** downloading (name, size, and format), saves videos to `downloads\<site>\`, remembers channel IDs in `archive.txt`, and prints `[ OK ] / [SKIP] / [FAIL]` plus a final summary.
 
@@ -137,7 +150,8 @@ sd my_batch.txt
 | `--no-cookies` | Ignore all cookies | `sd --no-cookies https://www.youtube.com/watch?v=ID` |
 | `-s`, `--site NAME` | Force a subfolder under `downloads/` | `sd -s sermons https://youtube.com/@Channel/videos` |
 | `-h`, `--help` | Full help and examples | `sd -h` |
-| `--home PATH` | Fixed folder for `urls.txt`, `cookies.txt`, `downloads/` (or set `SOCIAL_DL_HOME`) | `sd --home D:\reels-data` |
+| `--home PATH` | Fixed folder for `urls.txt`, `cookies.txt`, `archive.txt` (or set `SOCIAL_DL_HOME`) | `sd --home D:\reels-data` |
+| `-o`, `--out PATH` | Separate downloads folder (or set `SOCIAL_DL_DOWNLOADS`); videos go to `PATH\<site>\` | `sd --out D:\Videos` |
 | `--collector` | Print the Facebook Reels browser console collector code | `sd --collector` |
 | `--version` | Version and author | `sd --version` |
 
@@ -321,6 +335,8 @@ Output legend: `[ OK ]` new file(s) with size and elapsed time · `[SKIP]` alrea
 
 | Symptom | Fix |
 |---|---|
+| Does `sd --list` need cookies? | `--list` deliberately uses **no cookies** (it never loads `cookies.txt` or browser cookies). Public channels/profiles list fine; private, age-gated, or login-only channels may list empty or fail — use `sd <channel URL>` (without `--list`) with cookies to download them. |
+| `urls.txt`, `cookies.txt`, or `downloads/` is missing | No setup needed: `urls.txt` is auto-created with instructions; `cookies.txt` / `cookies/` are optional — without them `sd` falls back to browser cookies (`-b chrome` by default) or anonymous access for public content; `downloads/`, `clean.txt`, `archive.txt`, and `failed.txt` are auto-created when needed. Only a missing `--home` / input file triggers the disconnected-path prompt (`Enter` retry, `w` wait, `q` quit). |
 | Login / private-content errors | Re-export `cookies.txt`, or use `-b chrome`/`-b edge` with the browser closed |
 | `Chrome cookie DB` locked error | Close Chrome/Edge fully, or use `cookies.txt` |
 | 403 / rate-limited on Instagram or X | Cookies required; also slow down with fewer links per run |
