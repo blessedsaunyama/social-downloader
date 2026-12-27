@@ -27,32 +27,38 @@ This installs two commands on your PATH — **`sd`** (short) and **`social-dl`**
 cd C:\path\to\my-downloads
 sd
 ```
-The app is installed globally, but its **data files live in the folder you run it from**: `urls.txt` and `cookies.txt` are read there, and `downloads\<site>\`, `clean.txt`, `archive.txt`, and `failed.txt` are created there. So put your `urls.txt` / `cookies.txt` in that folder first, or `cd` into your existing `reels` folder and run `sd`.
+The app is installed globally, and it uses **local files first, then your permanent default folder**:
 
-### Setting default folders (no need to `cd` or copy files)
+| Priority | Data folder (for `urls.txt`, `cookies.txt`, `archive.txt`) |
+|---|---|
+| 1 | `--home PATH` — one-off override, always wins |
+| 2 | Current folder — **if it contains `urls.txt`, `cookies.txt`, or `cookies/`** |
+| 3 | `SOCIAL_DL_HOME` — permanent default folder |
+| 4 | Current folder — creates a fresh `urls.txt` template |
 
-**One data folder for links, cookies, and downloads — persistent for all new terminals:**
+Auto-generated files (`clean.txt`, `archive.txt`, `failed.txt`) do **not** count as local data, so an empty folder won't hijack your permanent default on later runs. The banner prints `Data: ...` and `Downloads: ...` so you can always see which folders were chosen.
+
+### Setting permanent default folders (no need to `cd` or copy files)
+
+Use the built-in commands — they save the setting for your user account:
+```powershell
+sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
+sd --set-out  "C:\Users\sauny\Videos\social_dl"
+```
+Or set the environment variables yourself (Windows):
 ```powershell
 setx SOCIAL_DL_HOME "C:\Users\sauny\Documents\Code\scripts\reels"
+setx SOCIAL_DL_DOWNLOADS "C:\Users\sauny\Videos\social_dl"
 ```
-Or just for one run:
+Or override for just one run:
 ```powershell
-sd --home C:\Users\sauny\Documents\Code\scripts\reels
+sd --home C:\Users\sauny\Documents\Code\scripts\reels --out D:\Videos
 ```
+Downloads precedence: `--out` > `SOCIAL_DL_DOWNLOADS` > `<data folder>\downloads`. Videos go to `<downloads folder>\<site>\`; because the downloads folder can stay shared, the ID + size + format skip check works even when you switch data folders.
 
-**Separate downloads folder** (keep `urls.txt` & `cookies.txt` in the data folder, save videos elsewhere):
-```powershell
-setx SOCIAL_DL_DOWNLOADS "D:\Videos"
-```
-Or per run:
-```powershell
-sd --out D:\Videos
-```
-Videos then go to `D:\Videos\<site>\`. Precedence: `--out` > `SOCIAL_DL_DOWNLOADS` > `<data folder>\downloads`. Likewise `--home` > `SOCIAL_DL_HOME` > current folder.
+> `--set-home` / `--set-out` and `setx` take effect in **newly opened** terminals (not the one you ran them in).
 
-> `setx` takes effect in **newly opened** terminals (not the one you ran it in).
-
-**Default behavior:** `sd` cleans/deduplicates links into `clean.txt`, checks each link's expected file on disk **before** downloading (name, size, and format), saves videos to `downloads\<site>\`, remembers channel IDs in `archive.txt`, and prints `[ OK ] / [SKIP] / [FAIL]` plus a final summary.
+**Default behavior:** `sd` cleans/deduplicates links into `clean.txt`, checks each link's expected file on disk **before** downloading (name, size, and format), saves videos to `<downloads folder>\<site>\`, remembers channel IDs in `archive.txt`, and prints `[ OK ] / [SKIP] / [FAIL]` plus a final summary.
 
 Running from source without installing also works: `python dl.py` (or `python -m social_dl.cli`).
 
@@ -150,8 +156,10 @@ sd my_batch.txt
 | `--no-cookies` | Ignore all cookies | `sd --no-cookies https://www.youtube.com/watch?v=ID` |
 | `-s`, `--site NAME` | Force a subfolder under `downloads/` | `sd -s sermons https://youtube.com/@Channel/videos` |
 | `-h`, `--help` | Full help and examples | `sd -h` |
-| `--home PATH` | Fixed folder for `urls.txt`, `cookies.txt`, `archive.txt` (or set `SOCIAL_DL_HOME`) | `sd --home D:\reels-data` |
-| `-o`, `--out PATH` | Separate downloads folder (or set `SOCIAL_DL_DOWNLOADS`); videos go to `PATH\<site>\` | `sd --out D:\Videos` |
+| `--home PATH` | Data folder for `urls.txt`, `cookies.txt`, `archive.txt` (one-off override) | `sd --home D:\reels-data` |
+| `-o`, `--out PATH` | Downloads folder (one-off override); videos go to `PATH\<site>\` | `sd --out D:\Videos` |
+| `--set-home PATH` | Save permanent default data folder (`SOCIAL_DL_HOME`) and exit | `sd --set-home D:\reels-data` |
+| `--set-out PATH` | Save permanent default downloads folder (`SOCIAL_DL_DOWNLOADS`) and exit | `sd --set-out D:\Videos` |
 | `--collector` | Print the Facebook Reels browser console collector code | `sd --collector` |
 | `--version` | Version and author | `sd --version` |
 

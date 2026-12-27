@@ -368,6 +368,39 @@ def probe_metadata(url: str, ytdlp: list[str], cookie_args: list[str], audio: bo
         return None
 
 
+# User-supplied files that mark a folder as a local data folder.
+# Generated files (clean.txt, archive.txt, failed.txt) are deliberately excluded
+# so running `sd` in an empty folder does not hijack the permanent data folder later.
+LOCAL_DATA_MARKERS = (URLS_FILE, COOKIES_FILE, COOKIES_DIR)
+
+
+def has_local_data(folder: Path) -> bool:
+    try:
+        return any((folder / name).exists() for name in LOCAL_DATA_MARKERS)
+    except OSError:
+        return False
+
+
+def persist_env_var(name: str, path: Path) -> None:
+    """Save a default folder permanently for the current user."""
+    value = str(path)
+    if os.name == "nt":
+        res = subprocess.run(["setx", name, value], capture_output=True, text=True)
+        if res.returncode != 0:
+            raise RuntimeError((res.stderr or res.stdout or "setx failed").strip())
+        print_box(f"Saved {name} = {value}\n  Opens in newly started terminals.")
+    else:
+        shell = os.environ.get("SHELL", "")
+        profile = Path.home() / (".zshrc" if shell.endswith("zsh") else ".bashrc")
+        line = f'export {name}="{value}"'
+        lines = profile.read_text(encoding="utf-8", errors="ignore").splitlines() if profile.exists() else []
+        lines = [ln for ln in lines if not re.match(rf"^\s*export\s+{name}=", ln)]
+        lines.append(line)
+        profile.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print_box(f"Saved {name} = {value} in {profile}\n  Restart your terminal or run: source {profile}")
+    os.environ[name] = value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sd",
@@ -385,6 +418,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  sd --list https://www.youtube.com/@SomeChannel/videos\n"
             "  sd --audio https://www.youtube.com/watch?v=VIDEO_ID\n"
             "  sd failed.txt\n"
+            "  sd --set-home C:\\path\\to\\reels-data\n"
+            "  sd --set-out D:\\Videos\n"
         ),
     )
     parser.add_argument(
@@ -412,11 +447,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--home", metavar="PATH",
-        help="Folder for urls.txt, cookies.txt, archive.txt (default: current folder or SOCIAL_DL_HOME)",
+        help="Data folder for urls.txt, cookies.txt, archive.txt (overrides local files and SOCIAL_DL_HOME)",
     )
     parser.add_argument(
         "-o", "--out", metavar="PATH",
-        help="Downloads folder (default: <data folder>/downloads or SOCIAL_DL_DOWNLOADS)",
+        help="Downloads folder (default: SOCIAL_DL_DOWNLOADS or <data folder>/downloads)",
+    )
+    parser.add_argument(
+        "--set-home", metavar="PATH",
+        help="Permanently save the default data folder (sets SOCIAL_DL_HOME) and exit",
+    )
+    parser.add_argument(
+        "--set-out", metavar="PATH",
+        help="Permanently save the default downloads folder (sets SOCIAL_DL_DOWNLOADS) and exit",
     )
     parser.add_argument("--collector", action="store_true", help="Print the Facebook Reels browser console collector (collect.js)")
     parser.add_argument("--version", action="version", version=f"Social Downloader {__version__} - {__author__} ({__website__})")
@@ -429,8 +472,22 @@ def main() -> None:
     if args.collector:
         print((Path(__file__).resolve().parent / "collect.js").read_text(encoding="utf-8"))
         return
-    home = args.home or os.environ.get("SOCIAL_DL_HOME")
-    BASE = Path(home).expanduser().resolve() if home else Path.cwd().resolve()
+    if args.set_home or args.set_out:
+        for name, raw in (("SOCIAL_DL_HOME", args.set_home), ("SOCIAL_DL_DOWNLOADS", args.set_out)):
+            if raw:
+                persist_env_var(name, Path(raw).expanduser().resolve())
+        return
+
+    cwd = Path.cwd().resolve()
+    env_home = os.environ.get("SOCIAL_DL_HOME", "").strip()
+    if args.home:
+        BASE = Path(args.home).expanduser().resolve()
+    elif has_local_data(cwd):
+        BASE = cwd
+    elif env_home:
+        BASE = Path(env_home).expanduser().resolve()
+    else:
+        BASE = cwd
     if not wait_for_path(BASE, "Data folder", create=True):
         return
 
@@ -485,7 +542,8 @@ def main() -> None:
     print_box(
         f"Social Downloader v{__version__}  |  {total} URL(s) from {label}\n"
         f"  {__author__}  -  {__website__}\n"
-        f"  Downloads: {out_root}\\<site>\\    Clean list: {cleaned_path.name}"
+        f"  Data: {BASE}    Clean list: {cleaned_path.name}\n"
+        f"  Downloads: {out_root}\\<site>\\"
     )
     if not args.no_cookies:
         fallback = BASE / COOKIES_FILE
