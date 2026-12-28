@@ -1,6 +1,6 @@
 # Social Downloader (`sd` / `social-dl`)
 
-A cross-platform **yt-dlp** CLI for downloading Reels, videos, Shorts, audio, and channels from Facebook, Instagram, TikTok, X/Twitter, YouTube and other sites. Handles cookies, skips files you already have, and recovers from offline or disconnected drives.
+A cross-platform **yt-dlp** CLI for downloading Reels, videos, Shorts, audio, and channels from Facebook, Instagram, TikTok, X/Twitter, YouTube, LinkedIn and other sites. Handles cookies, skips files you already have, and recovers from offline or disconnected drives.
 
 **Developed by Blessed Tanaka Saunyama** — [saunymabt.dev](https://saunymabt.dev)
 
@@ -27,45 +27,22 @@ You can also install from a local clone with `pip install .`, or in an isolated 
 
 This installs **`sd`** (and the longer alias **`social-dl`**) on your PATH, plus `yt-dlp` automatically.
 
-### Set your folders once
+### Uninstall
 
-**Windows (PowerShell):**
-```powershell
-sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
-sd --set-out  "C:\Users\sauny\Videos\social_dl"
-```
-**macOS / Linux:**
-```bash
-sd --set-home "$HOME/reels-data"
-sd --set-out  "$HOME/Videos/social_dl"
-```
-`--set-home` saves `SOCIAL_DL_HOME` (links, cookies, archive) and `--set-out` saves `SOCIAL_DL_DOWNLOADS` (videos). On Windows they use `setx`; on macOS/Linux they write to `~/.bashrc` or `~/.zshrc`. Both take effect in **newly opened terminals**.
-
-To set them by hand instead: `setx SOCIAL_DL_HOME "..."` on Windows, or `export SOCIAL_DL_HOME="..."` in your shell profile on macOS/Linux.
-
-### Where files come from
-
-The program is installed once; the data is chosen per run:
-
-| Priority | Data folder (`urls.txt`, `cookies.txt`, `archive.txt`) |
+| OS | Command |
 |---|---|
-| 1 | `--home PATH` — one-off override |
-| 2 | Current folder, **if it has `urls.txt`, `cookies.txt`, or `cookies/`** |
-| 3 | `SOCIAL_DL_HOME` — saved default |
-| 4 | Current folder — creates a fresh `urls.txt` |
+| Windows | `py -m pip uninstall social-downloader` (or `& 'C:\Python314\python.exe' -m pip uninstall social-downloader`) |
+| macOS / Linux | `python3 -m pip uninstall social-downloader` |
 
-Generated files (`clean.txt`, `archive.txt`, `failed.txt`) don't count as local data, so running `sd` in an empty folder won't replace your saved default. The banner shows the `Data:` and `Downloads:` folders actually used.
-
-Downloads follow `--out` > `SOCIAL_DL_DOWNLOADS` > `<data folder>/downloads`, saved under `<downloads folder>/<site>/`. Paths are handled by Python's `pathlib`, so `\` on Windows and `/` on macOS/Linux both work.
+Uninstalling removes `sd` / `social-dl` only. Your links, cookies and downloaded videos stay. To remove saved folder settings on Windows:
 
 ```powershell
-sd                                        # use local files or saved defaults
-sd --home D:\reels-data --out D:\Videos   # override both for one run
+reg delete "HKCU\Environment" /v SOCIAL_DL_HOME /f
+reg delete "HKCU\Environment" /v SOCIAL_DL_DOWNLOADS /f
+reg delete "HKCU\Environment" /v SOCIAL_DL_COOKIES /f
 ```
 
-**Default behavior:** `sd` deduplicates links into `clean.txt`, checks each expected file on disk **before** downloading (name, size, format), saves videos to `<downloads folder>/<site>/`, remembers channel IDs in `archive.txt`, and prints `[ OK ] / [SKIP] / [FAIL]` plus a summary.
-
-Running from source also works: `python dl.py` (or `python3 -m social_dl.cli`).
+On macOS/Linux, delete the `export SOCIAL_DL_*` lines from `~/.bashrc` or `~/.zshrc`.
 
 ---
 
@@ -79,11 +56,312 @@ Running from source also works: `python dl.py` (or `python3 -m social_dl.cli`).
    - Update anytime: `python -m pip install -U yt-dlp` (or `py -m pip install -U yt-dlp` / `python3 -m pip install -U yt-dlp`).
    - Verify: `python -m yt_dlp --version`
    - On Linux, reading browser cookies may also need `python3-keyring` and `python3-pycryptodome`.
-3. **Cookies for login-gated sites** (optional but usually needed for Facebook, Instagram, TikTok, X):
-   - **Extension method:** [Chrome extension](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc?hl=en) · [Edge extension](https://microsoftedge.microsoft.com/addons/detail/get-cookiestxt-locally-/pkfhjbingbjbnbgaddjphpapocegddbo) · or any equivalent Netscape `cookies.txt` exporter. See [Cookies / login](#cookies--login-for-private-or-login-gated-content).
-   - **No-extension method:** `-b chrome` / `-b edge` / `-b firefox` (browser closed) or `--no-cookies` for public content.
+3. **Cookies for login-gated sites** (optional but usually needed for Facebook, Instagram, TikTok, X): see [Cookies / login](#cookies--login-for-private-or-login-gated-content).
 4. **Internet connection** (already-downloaded files can still be verified and skipped offline).
-5. **Disk space** for the videos; `downloads/<site>/` is created automatically.
+5. **Disk space** for the videos; `<downloads folder>/<site>/` is created automatically.
+
+---
+
+## Quick start
+
+```powershell
+sd                                              # download everything in urls.txt
+sd https://www.facebook.com/reel/1234567890/    # download one pasted link
+sd --edit-cookies                               # open the protected default cookies.txt
+sd --show-paths                                 # see every folder and file in use
+```
+
+`sd` deduplicates links into `clean.txt`, checks each expected file on disk **before** downloading (name, size, format), saves videos to `<downloads folder>/<site>/`, remembers channel IDs in `archive.txt`, and prints `[ OK ] / [SKIP] / [FAIL]` plus a summary with the full output folder path.
+
+Running from source also works: `python dl.py` (or `python3 -m social_dl.cli`).
+
+---
+
+## Folders, paths and settings
+
+### Protected default cookies file (safe from accidental deletion)
+
+A default `cookies.txt` is kept in a per-user app config folder, away from your projects, desktop and downloads:
+
+| OS | Protected default cookies file |
+|---|---|
+| Windows | `%APPDATA%\Social Downloader\cookies.txt` (usually `C:\Users\<you>\AppData\Roaming\Social Downloader\cookies.txt`) |
+| macOS / Linux | `~/.config/social-downloader/cookies.txt` (`$XDG_CONFIG_HOME/social-downloader/cookies.txt` if set) |
+
+It is created automatically with a comment header the first time you run any `sd` command. Paste your exported cookies into it once and every later run uses it — no need to copy `cookies.txt` into each project folder.
+
+**Cookie precedence (first match wins):**
+
+| Priority | Source | How to set it |
+|---|---|---|
+| 1 | `--cookies PATH` (one-off exact file) | `sd --cookies D:\cookies.txt` |
+| 2 | `SOCIAL_DL_COOKIES` (saved exact file) | `sd --set-cookies D:\cookies.txt` |
+| 3 | `<data folder>/cookies/<site>.txt` | Put per-site exports in `cookies/` |
+| 4 | `<data folder>/cookies.txt` | Put an export beside `urls.txt` |
+| 5 | Protected default `cookies/<site>.txt` | Optional per-site files in the config folder |
+| 6 | Protected default `cookies.txt` | `sd --edit-cookies` or `sd --install-cookies PATH` |
+| 7 | Browser cookies | `-b chrome` (default), `-b edge`, `-b firefox`, ... |
+| — | No cookies | `--no-cookies` (or `--list`, which never uses cookies) |
+
+So: **local `cookies.txt` / `cookies/` in your current data folder wins if present; otherwise the protected default is used; or pass an exact path with `--cookies`.** If a file exists but has no cookie lines, `sd` continues to the next source.
+
+### Data folder and downloads folder
+
+The program is installed once; the data is chosen per run:
+
+| Priority | Data folder (`urls.txt`, `cookies.txt`, `cookies/`, `archive.txt`, `clean.txt`, `listed.txt`, `failed.txt`) |
+|---|---|
+| 1 | `--home PATH` — one-off override |
+| 2 | Current folder, **if it has `urls.txt`, `cookies.txt`, or `cookies/`** |
+| 3 | `SOCIAL_DL_HOME` — saved default |
+| 4 | Current folder — creates a fresh `urls.txt` |
+
+Generated files (`clean.txt`, `archive.txt`, `failed.txt`, `listed.txt`) do **not** count as local data, so running `sd` in an empty folder won't replace your saved default. The banner prints `Data:`, `Downloads:` and `Cookies:` so you can always see which sources were chosen.
+
+| Priority | Downloads folder (videos saved in `<downloads folder>/<site>/`) |
+|---|---|
+| 1 | `-o PATH` / `--out PATH` — one-off override |
+| 2 | `SOCIAL_DL_DOWNLOADS` — saved default |
+| 3 | `<data folder>/downloads` |
+
+Set your permanent folders once:
+
+**Windows (PowerShell):**
+```powershell
+sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
+sd --set-out  "C:\Users\sauny\Videos\social_dl"
+sd --set-cookies "C:\Users\sauny\AppData\Roaming\Social Downloader\cookies.txt"
+```
+**macOS / Linux:**
+```bash
+sd --set-home "$HOME/reels-data"
+sd --set-out  "$HOME/Videos/social_dl"
+sd --set-cookies "$HOME/.config/social-downloader/cookies.txt"
+```
+`--set-home` saves `SOCIAL_DL_HOME`, `--set-out` saves `SOCIAL_DL_DOWNLOADS`, and `--set-cookies` saves `SOCIAL_DL_COOKIES`. On Windows they use `setx`; on macOS/Linux they write to `~/.bashrc` or `~/.zshrc`. All take effect in **newly opened terminals**.
+
+Set them by hand instead:
+
+| OS | Manual command |
+|---|---|
+| Windows (PowerShell) | `setx SOCIAL_DL_HOME "C:\Users\sauny\Documents\Code\scripts\reels"` |
+| Windows (PowerShell) | `setx SOCIAL_DL_DOWNLOADS "C:\Users\sauny\Videos\social_dl"` |
+| Windows (PowerShell) | `setx SOCIAL_DL_COOKIES "C:\Users\sauny\AppData\Roaming\Social Downloader\cookies.txt"` |
+| macOS / Linux | `export SOCIAL_DL_HOME="$HOME/reels-data"` |
+| macOS / Linux | `export SOCIAL_DL_DOWNLOADS="$HOME/Videos/social_dl"` |
+| macOS / Linux | `export SOCIAL_DL_COOKIES="$HOME/.config/social-downloader/cookies.txt"` |
+
+Paths are handled by Python's `pathlib`, so `\` on Windows and `/` on macOS/Linux both work. You can run `sd` from any drive or folder — it still uses your saved folders unless that folder has its own `urls.txt`/cookies.
+
+---
+
+## Complete command reference
+
+Flags start with `-` or `--` and can appear **before, between, or after** links. Every option below is implemented; nothing is omitted.
+
+### All options in one table
+
+| Option | Default | What it does | Example |
+|---|---|---|---|
+| `URL_OR_FILE ...` | `urls.txt` | Direct link(s), channel/profile URL(s), or text file(s) of links | `sd https://www.facebook.com/reel/123/ my_links.txt` |
+| `-h`, `--help` | — | Print full help and examples and exit | `sd -h` |
+| `--version` | — | Print version, author and website and exit | `sd --version` |
+| `-l`, `--limit N` | unlimited | Max items per channel/playlist (`--playlist-end N`) | `sd -l 20 https://www.youtube.com/@Channel/videos` |
+| `--after YYYYMMDD` | none | Only items uploaded on/after that date (`--dateafter`) | `sd --after 20260101 https://www.youtube.com/@Channel/videos` |
+| `--audio` | off | Extract audio only as MP3 (`-x --audio-format mp3`) | `sd --audio https://www.youtube.com/watch?v=ID` |
+| `--list` | off | List channel items (`title \| id \| url`), print them and **append** to `listed.txt`; downloads nothing and uses no cookies | `sd --list https://www.youtube.com/@Channel/videos` |
+| `--list-file PATH` | `<data folder>/listed.txt` | Change where `--list` appends its results | `sd --list --list-file channels.txt <channel URL>` |
+| `-s`, `--site NAME` | auto from URL | Force the subfolder name under the downloads folder | `sd -s sermons https://youtube.com/@Channel/videos` |
+| `--home PATH` | local data or `SOCIAL_DL_HOME` | One-off data folder override | `sd --home D:\reels-data` |
+| `-o`, `--out PATH` | `SOCIAL_DL_DOWNLOADS` or `<data folder>/downloads` | One-off downloads folder override | `sd --out D:\Videos` |
+| `--set-home PATH` | — | Permanently save `SOCIAL_DL_HOME` and exit | `sd --set-home D:\reels-data` |
+| `--set-out PATH` | — | Permanently save `SOCIAL_DL_DOWNLOADS` and exit | `sd --set-out D:\Videos` |
+| `--show-paths`, `--paths` | — | Print all resolved folders and files and exit | `sd --show-paths` |
+| `--open-home` | — | Open the data folder in Explorer / Finder / file manager and exit | `sd --open-home` |
+| `--open-out` | — | Open the downloads folder in Explorer / Finder / file manager and exit | `sd --open-out` |
+| `--cookies`, `--cookies-file PATH` | cookie precedence above | Use this exact `cookies.txt` for every link (one-off override) | `sd --cookies D:\cookies.txt` |
+| `--set-cookies PATH` | — | Permanently save `SOCIAL_DL_COOKIES` and exit | `sd --set-cookies D:\cookies.txt` |
+| `--cookies-path` | — | Print the protected default `cookies.txt` path and exit | `sd --cookies-path` |
+| `--edit-cookies`, `--open-cookies` | — | Open the protected default `cookies.txt` in an editor and exit | `sd --edit-cookies` |
+| `--install-cookies`, `--save-cookies PATH` | — | Copy an exported `cookies.txt` into the protected default (backs up the old one) and exit | `sd --install-cookies C:\Downloads\cookies.txt` |
+| `--reset-cookies` | — | Clear the protected default `cookies.txt` back to the blank template | `sd --reset-cookies --yes` |
+| `--editor CMD` | Notepad / mousepad / kate / TextEdit | Editor command for `--edit-cookies`, or set `SOCIAL_DL_EDITOR` | `sd --editor "code --wait" --edit-cookies` |
+| `--yes` | off | Answer yes to confirmation prompts (e.g. `--reset-cookies --yes`) | `sd --reset-cookies --yes` |
+| `-b`, `--browser NAME` | `chrome` | Browser for cookies: `chrome`, `edge`, `firefox`, `brave`, `safari`, or `none` | `sd -b edge https://x.com/user/status/123/` |
+| `--no-cookies` | off | Ignore all cookie files and browser cookies | `sd --no-cookies https://www.youtube.com/watch?v=ID` |
+| `--collector` | — | Print the Facebook Reels browser console collector (`collect.js`) and exit | `sd --collector` |
+
+### Downloading and input
+
+```powershell
+# Default: everything in urls.txt
+sd
+
+# One or several pasted links (spaces)
+sd https://www.facebook.com/reel/1234567890/
+sd https://www.facebook.com/reel/1234567890/ https://x.com/user/status/987654321/
+
+# Messy paste in quotes (commas, quotes, multiple links per line)
+sd "'https://www.facebook.com/reel/123/', https://www.youtube.com/watch?v=abc123"
+
+# Retry only previously failed links, or any other text file of links
+sd failed.txt
+sd my_batch.txt
+
+# Limit a channel, or only recent uploads
+sd -l 20 https://www.youtube.com/@SomeChannel/videos
+sd -l 30 --after 20260101 https://www.youtube.com/@SomeChannel/shorts
+sd --after 20260101 https://www.tiktok.com/@creator
+
+# Audio only (MP3)
+sd --audio https://www.youtube.com/watch?v=VIDEO_ID
+
+# Force a subfolder name instead of the auto-detected site name
+sd -s sermons https://youtube.com/@SomeChannel/videos
+```
+
+### Folder commands
+
+```powershell
+# See every resolved path before doing anything
+sd --show-paths
+
+# Open the folders in your file manager
+sd --open-home
+sd --open-out
+
+# One-off overrides (do not change saved defaults)
+sd --home D:\reels-data --out D:\Videos
+sd --home D:\reels-data --out "G:\My Drive\Downloads" https://www.facebook.com/reel/123/
+
+# Permanent defaults (take effect in a newly opened terminal)
+sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
+sd --set-out  "C:\Users\sauny\Videos\social_dl"
+```
+
+### Cookie commands
+
+```powershell
+# Where is the protected default cookies.txt?
+sd --cookies-path
+
+# Open it in an editor, paste cookies, save, then just run sd
+sd --edit-cookies
+sd --open-cookies                         # alias
+
+# Force a specific editor (or set SOCIAL_DL_EDITOR once)
+sd --edit-cookies --editor "notepad"
+sd --edit-cookies --editor "mousepad"
+sd --edit-cookies --editor "code --wait"
+sd --edit-cookies --editor "nano"
+
+# Copy an exported cookies.txt straight into the protected default
+sd --install-cookies "C:\Users\sauny\Downloads\cookies.txt"
+sd --save-cookies    "C:\Users\sauny\Downloads\cookies.txt"        # alias
+
+# Use an exact cookies.txt for just this run (wins over local and default)
+sd --cookies "D:\cookies.txt"
+sd --cookies-file "D:\cookies.txt"                                  # alias
+
+# Save an exact cookie path permanently (sets SOCIAL_DL_COOKIES)
+sd --set-cookies "D:\cookies.txt"
+
+# Clear the protected default cookies (asks first unless --yes is given)
+sd --reset-cookies
+sd --reset-cookies --yes
+
+# Browser cookies instead of a file, or no cookies at all
+sd -b chrome https://x.com/user/status/123/
+sd -b edge https://x.com/user/status/123/
+sd -b firefox https://www.instagram.com/p/ABC/
+sd -b none https://www.youtube.com/watch?v=ID
+sd --no-cookies https://www.youtube.com/watch?v=ID
+```
+
+**Editor used by `--edit-cookies`:**
+
+| OS | Automatic choice | Manual command (if you prefer) |
+|---|---|---|
+| Windows | `notepad.exe` | `notepad "%APPDATA%\Social Downloader\cookies.txt"` |
+| Linux (XFCE) | `mousepad` | `mousepad ~/.config/social-downloader/cookies.txt` |
+| Linux (KDE) | `kate` | `kate ~/.config/social-downloader/cookies.txt` |
+| Linux (other) | `gedit`, `kwrite`, `xed`, `pluma`, `leafpad`, `xdg-open`, then `nano` / `vim` / `vi` | `nano ~/.config/social-downloader/cookies.txt` |
+| macOS | `open -t` (TextEdit), then `nano` / `vim` / `vi` | `open -t ~/.config/social-downloader/cookies.txt` |
+
+`--editor CMD` and the `SOCIAL_DL_EDITOR` environment variable override the automatic choice.
+
+### Listing channels (`--list`)
+
+```powershell
+sd --list https://www.youtube.com/@SomeChannel/videos
+sd --list --list-file channels.txt https://www.youtube.com/@SomeChannel/videos
+sd listed.txt
+```
+
+`--list` prints `title | id | url` and **appends** the results to `listed.txt` in your data folder (or `--list-file PATH`). Nothing is downloaded, no cookies are used, and no `downloads` folder is created. Then `sd listed.txt` downloads the video links from that file.
+
+### Help, version and collector
+
+```powershell
+sd --help
+sd --version
+sd --collector
+```
+
+---
+
+## Cookies / login (for private or login-gated content)
+
+Most social sites require a logged-in session. The easiest long-term setup is the protected default `cookies.txt`:
+
+### Option A — Cookie export extension + protected default (recommended)
+
+Install **Get cookies.txt LOCALLY** (free, open source, exports the standard Netscape `cookies.txt` format that `yt-dlp` expects):
+
+- **Chrome:** [Get cookies.txt LOCALLY (Chrome Store)](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc?hl=en)
+- **Microsoft Edge:** [Get cookies.txt LOCALLY (Edge Add-ons)](https://microsoftedge.microsoft.com/addons/detail/get-cookiestxt-locally-/pkfhjbingbjbnbgaddjphpapocegddbo)
+- **Firefox:** search *"Get cookies.txt LOCALLY"* in Firefox Add-ons.
+
+Then:
+
+1. Install the extension and **log in** to the site (e.g. `facebook.com`).
+2. Click the extension icon → **Export** (or **Copy cookies.txt**).
+3. Either:
+   - **Paste it:** run `sd --edit-cookies`, paste the exported text below the comment lines, save and close. Now plain `sd` uses it every time.
+   - **Or copy the file:** run `sd --install-cookies "C:\path\to\downloaded\cookies.txt"` — this saves it to the protected default and backs up your old one.
+   - **Or use it once:** `sd --cookies "C:\path\to\downloaded\cookies.txt"`.
+4. Run `sd`. The banner shows the cookie source, and `check_cookies` warns if cookies are expired.
+5. If downloads later fail with login/auth errors, export fresh cookies (sessions expire) and run `sd --install-cookies ...` again.
+
+Any equivalent cookie-export extension producing **Netscape `cookies.txt`** works.
+
+### Option B — Local cookies in your data folder
+
+If you keep a `cookies.txt` or `cookies/` folder beside `urls.txt`, `sd` uses those **before** the protected default. Per-site files win over `cookies.txt`:
+
+```text
+reels/
+  urls.txt
+  cookies/
+    facebook.txt
+    instagram.txt
+    tiktok.txt
+    x.txt
+    youtube.txt
+  cookies.txt          <- fallback for all sites
+```
+
+Delete the local `cookies.txt` / `cookies/` when you want `sd` to go back to the protected default. To force your main data folder from anywhere: `sd --home "C:\Users\sauny\Documents\Code\scripts\reels"`.
+
+### Option C — Browser cookies, no file
+
+Use `-b chrome` (default), `-b edge`, `-b firefox`, etc. **Close that browser completely before running** so its cookie database isn't locked.
+
+- **Windows:** works with Chrome, Edge, Firefox, Brave, etc. (DPAPI).
+- **macOS:** Chrome/Edge/Firefox/Safari (may prompt for Keychain access once).
+- **Linux:** may require `python3-keyring` and `python3-pycryptodome` for encrypted Chromium/Firefox cookies.
+
+> 🔒 **Security:** `cookies.txt` contains your live login session. The protected default lives in your user app config folder; never commit it or share it, and run `sd --reset-cookies --yes` when finished.
 
 ---
 
@@ -92,12 +370,12 @@ Running from source also works: `python dl.py` (or `python3 -m social_dl.cli`).
 Files are saved as:
 
 ```text
-downloads/<site>/<ID>_<uploader>_<title>.<ext>
+<downloads folder>/<site>/<ID>_<uploader>_<title>.<ext>
 ```
 
-The **video ID from the link comes first**, so the script knows the expected filename before it even contacts the site:
+The **video ID from the link comes first**, so `sd` knows the expected filename before it even contacts the site:
 
-1. **Before downloading**, it extracts the ID from the URL (Facebook Reel, YouTube `v=`/Shorts, TikTok, Instagram, X status, Vimeo, etc.) and looks for a matching file in `downloads/<site>/`.
+1. **Before downloading**, it extracts the ID from the URL (Facebook Reel, YouTube `v=`/Shorts, TikTok, Instagram, X status, Vimeo, etc.) and looks for a matching file in `<downloads folder>/<site>/`.
 2. **Offline / no metadata:** any non-empty matching file → `[SKIP] ... -- already on disk (offline check)`. No error, no `yt-dlp` launch.
 3. **Online:** it runs a quick `--simulate` metadata check to get the expected **format (extension)** and **file size**, then verifies the existing file:
    - Same format and size ≥ 90% of expected → `[SKIP] ... -- name + size + format matched`.
@@ -118,85 +396,36 @@ Powered by `yt-dlp`'s extractors. Status reflects [yt-dlp's supported sites list
 | **YouTube** (videos, Shorts, playlists, channels) | ✅ | ✅ best support (`/@channel/videos`, `/@channel/shorts`, `/playlist`) | Only for age-restricted / private / high-res |
 | **TikTok** (videos, `vm.tiktok.com`, LIVE) | ✅ | ✅ `tiktok:user` (`@creator`) | Often yes |
 | **Instagram** (posts, Reels, Stories, tags) | ✅ | ⚠️ profile extractor currently marked broken | Yes |
-| **X / Twitter** (posts, videos, Spaces) | ✅ | limited | Usually yes |
-| **Vimeo, Reddit, Pinterest, LinkedIn, Twitch, Bluesky, Dailymotion, SoundCloud** and 1600+ more | ✅ | varies | varies |
+| **X / Twitter** (posts, videos, Spaces) | ✅ | limited (single `/status/` links) | Usually yes |
+| **LinkedIn** (posts, Learning, Events) | ✅ | ❌ company `/posts/` tab — paste post links | Usually yes |
+| **Vimeo, SoundCloud, Dailymotion, Twitch, Reddit, Pinterest, Bluesky** and 1600+ more | ✅ | varies (Vimeo/SoundCloud/Dailymotion/Twitch profiles work) | varies |
 | **Threads** | ❌ no dedicated extractor (occasional embed fallback only) | ❌ | — |
-
----
-
-## Commands & options
-
-Flags start with `-` or `--` and can appear **before, between, or after** links.
-
-```powershell
-# 1. Download everything in urls.txt (default)
-sd
-
-# 2. Download only the link(s) you paste — one or several, space-separated
-sd https://www.facebook.com/reel/1234567890/
-sd https://www.facebook.com/reel/1234567890/ https://x.com/user/status/987654321/
-
-# 3. Messy paste in quotes also works (commas, quotes, multiple links)
-sd "'https://www.facebook.com/reel/123/', https://www.youtube.com/watch?v=abc123"
-
-# 4. Retry only previously failed links
-sd failed.txt
-
-# 5. Any other text file of links
-sd my_batch.txt
-```
-
-### Options
-
-| Option | What it does | Example |
-|---|---|---|
-| `-l`, `--limit N` | Max items from a channel/playlist (`--playlist-end N`) | `sd -l 20 https://www.youtube.com/@Channel/videos` |
-| `--after YYYYMMDD` | Only uploads on/after that date | `sd --after 20260101 https://www.youtube.com/@Channel/videos` |
-| `--list` | List channel items (`title \| id \| url`), show them and append to `listed.txt` | `sd --list https://www.youtube.com/@Channel/videos` |
-| `--list-file PATH` | Change where `--list` appends its results (default: `listed.txt`) | `sd --list --list-file channels.txt https://www.youtube.com/@Channel/videos` |
-| `--audio` | Audio only, MP3 (`-x --audio-format mp3`) | `sd --audio https://www.youtube.com/watch?v=ID` |
-| `-b`, `--browser NAME` | Cookie browser: `chrome`, `edge`, `firefox`, `brave`, `safari`, or `none` | `sd -b edge https://x.com/user/status/123/` |
-| `--no-cookies` | Ignore all cookies | `sd --no-cookies https://www.youtube.com/watch?v=ID` |
-| `-s`, `--site NAME` | Force a subfolder under `downloads/` | `sd -s sermons https://youtube.com/@Channel/videos` |
-| `-h`, `--help` | Full help and examples | `sd -h` |
-| `--home PATH` | Data folder for `urls.txt`, `cookies.txt`, `archive.txt` (one-off override) | `sd --home D:\reels-data` |
-| `-o`, `--out PATH` | Downloads folder (one-off override); videos go to `PATH\<site>\` | `sd --out D:\Videos` |
-| `--set-home PATH` | Save permanent default data folder (`SOCIAL_DL_HOME`) and exit | `sd --set-home D:\reels-data` |
-| `--set-out PATH` | Save permanent default downloads folder (`SOCIAL_DL_DOWNLOADS`) and exit | `sd --set-out D:\Videos` |
-| `--collector` | Print the Facebook Reels browser console collector code | `sd --collector` |
-| `--version` | Version and author | `sd --version` |
-
-### Whole channels / profiles
-
-Paste the channel or profile URL and let `yt-dlp` enumerate it:
-
-```powershell
-sd https://www.youtube.com/@SomeChannel/videos
-sd -l 30 --after 20260101 https://www.youtube.com/@SomeChannel/shorts
-sd --list https://www.youtube.com/@SomeChannel/videos
-sd listed.txt
-sd -l 50 https://www.tiktok.com/@creator
-```
-
-`--list` prints `title | id | url` for each item and **appends** the results to `listed.txt` in your data folder (or `--list-file PATH`). Nothing is downloaded and no cookies are used, so public channels work; private or login-only channels may list empty. You can then run `sd listed.txt` to download the video links from that file.
-
-`--limit` and `--after` are recommended for large channels. `archive.txt` makes repeat runs skip everything already downloaded.
 
 ---
 
 ## Getting the links
 
 ### A. Paste links directly
+
 Copy any supported URL and pass it to `sd` (see commands above), or paste many links into `urls.txt`. Messy text, quotes, commas, and multiple links per line are fine; duplicates are removed automatically.
 
 ### B. Facebook Reels tab collector (`collect.js`)
-The same script works in **Chrome, Edge, Firefox and Brave** on Windows, macOS and Linux — it only uses standard browser console APIs.
 
-1. Open the Facebook **Reels** tab while logged in.
+The same script works in **Chrome, Edge, Firefox and Brave** on Windows, macOS and Linux — it only uses standard browser console APIs. It is **Facebook-only**; other platforms use direct links or channel URLs.
+
+1. Open the Facebook **Reels** tab while logged in (e.g. `https://www.facebook.com/emberveilfilms/reels/`).
 2. Press `F12` → **Console**.
 3. If the browser warns about pasting, type `allow pasting` and press Enter first.
 4. Paste `collect.js` (or run `sd --collector` to print it) and press Enter. It scrolls through the feed, removes duplicates, and copies links to your clipboard. If `copy()` is unavailable in that browser, it prints the links so you can copy them manually.
 5. Paste into `urls.txt` and run `sd`.
+
+`sd` detects `/<page>/reels/`, `/videos/` and `/posts/` tab links and prints this hint instead of an error:
+
+```text
+[SKIP] Facebook page tabs cannot be listed from a link.
+  Open the Reels tab in your browser, scroll, then run: sd --collector
+  Paste the copied links into urls.txt and run: sd
+```
 
 ### collect.js (full source, also saved in this folder)
 
@@ -238,59 +467,6 @@ async function collectReels() {
 collectReels();
 ```
 
-> `collect.js` is Facebook-only. Other platforms use direct links or channel URLs.
-
----
-
-## Cookies / login (for private or login-gated content)
-
-Most social sites require a logged-in session. You have three ways to provide it — pick whichever is easiest on your OS.
-
-### Option A — Cookie export extension (recommended, works on Windows / Linux / Mac)
-
-Install **Get cookies.txt LOCALLY** (free, open source, exports the standard Netscape `cookies.txt` format that `yt-dlp` expects):
-
-- **Chrome:** [Get cookies.txt LOCALLY (Chrome Store)](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc?hl=en)
-- **Microsoft Edge:** [Get cookies.txt LOCALLY (Edge Add-ons)](https://microsoftedge.microsoft.com/addons/detail/get-cookiestxt-locally-/pkfhjbingbjbnbgaddjphpapocegddbo)
-- **Firefox:** search *"Get cookies.txt LOCALLY"* in Firefox Add-ons.
-
-Steps:
-1. Install the extension from your browser's official store.
-2. Log in to the site you want to download from (e.g. `facebook.com`).
-3. Click the extension icon → **Export** (or **Copy cookies.txt**).
-4. Save the file as `cookies.txt` in the `reels` folder, **or** copy the exported text and paste/save it into `cookies.txt`.
-5. Run `sd`. The script checks the file and warns if cookies are expired.
-6. If downloads later fail with login/auth errors, export a fresh `cookies.txt` (sessions expire).
-
-Any equivalent cookie-export extension that produces a **Netscape `cookies.txt`** file will work.
-
-### Option B — Per-site cookie files (for mixed-platform batches)
-
-A cookie export from `facebook.com` only contains Facebook cookies. To mix sites reliably, save each site's export separately:
-
-```text
-reels/
-  cookies/
-    facebook.txt
-    instagram.txt
-    tiktok.txt
-    x.txt
-    youtube.txt
-  cookies.txt          <- legacy fallback for Facebook
-```
-
-`sd` automatically picks `cookies/<site>.txt` for each URL, prints which cookie source it used, and falls back to `cookies.txt` (Facebook) or browser cookies.
-
-### Option C — Browser cookies, no file
-
-Use `-b chrome` (default), `-b edge`, `-b firefox`, etc. **Close that browser completely before running** so its cookie database isn't locked.
-
-- **Windows:** works with Chrome, Edge, Firefox, Brave, etc. (DPAPI).
-- **macOS:** Chrome/Edge/Firefox/Safari (may prompt for Keychain access once).
-- **Linux:** may require `python3-keyring` and `python3-pycryptodome` for encrypted Chromium/Firefox cookies.
-
-> 🔒 **Security:** `cookies.txt` contains your live login session. Keep it private, never commit it (it is in `.gitignore`), and delete it when finished.
-
 ---
 
 ## Offline & disconnected-drive behavior
@@ -307,7 +483,7 @@ Use `-b chrome` (default), `-b edge`, `-b firefox`, etc. **Close that browser co
 
   If the connection drops mid-run, it stops early, saves attempted failures to `failed.txt`, and shows the same message with the number of remaining URLs.
 
-- **Disconnected drive / missing path** (e.g. you keep `urls.txt`, `downloads/`, or the folder itself on a USB or network drive that got unplugged): no traceback. You get a clear prompt:
+- **Disconnected drive / missing path** (e.g. you keep `urls.txt`, downloads, or the folder itself on a USB or network drive that got unplugged): no traceback. You get a clear prompt:
 
   ```text
   Downloads folder is not available:
@@ -338,13 +514,39 @@ Use `-b chrome` (default), `-b edge`, `-b firefox`, etc. **Close that browser co
 | `clean.txt` | Auto-generated deduplicated URL list |
 | `failed.txt` | Auto-generated when a link fails (retry with `sd failed.txt`) |
 | `archive.txt` | Auto-generated record of downloaded IDs (skip on future runs) |
-| `downloads/<site>/` | Videos grouped by platform |
+| `downloads/<site>/` | Videos grouped by platform (if using `<data folder>/downloads`) |
 | `collect.js` | Browser console script for Facebook Reels links |
-| `cookies.txt` | Optional Facebook cookie export (gitignored) |
-| `cookies/` | Optional per-site cookie exports (gitignored) |
+| `cookies.txt` | Optional local cookie export (gitignored) |
+| `cookies/` | Optional local per-site cookie exports (gitignored) |
 | `README.md`, `LICENSE`, `.gitignore` | Documentation, license, repo hygiene |
 
+Protected user config folder (outside this repo):
+
+| File | Purpose |
+|---|---|
+| `%APPDATA%\Social Downloader\cookies.txt` / `~/.config/social-downloader/cookies.txt` | Protected default cookies file |
+| `cookies.bak.txt` | Automatic backup made by `--install-cookies` |
+
 Output legend: `[ OK ]` new file(s) with size and elapsed time · `[SKIP]` already in archive/downloaded · `[FAIL]` failed (saved to `failed.txt`) · `[LIST]` items appended to `listed.txt`.
+
+### Settings in code (`src/social_dl/cli.py`)
+
+These constants at the top of `cli.py` are the built-in defaults; you can edit them in a source clone:
+
+| Constant | Default | Meaning |
+|---|---|---|
+| `URLS_FILE` | `urls.txt` | Default input file |
+| `LIST_FILE` | `listed.txt` | Default `--list` output file |
+| `OUTPUT_DIR` | `downloads` | Default downloads subfolder under the data folder |
+| `COOKIES_DIR` | `cookies` | Per-site local cookie folder name |
+| `COOKIES_FILE` | `cookies.txt` | Local and protected default cookie filename |
+| `COOKIES_FROM_BROWSER` | `chrome` | Default browser for `-b` fallback |
+| `CONFIG_APP` / `CONFIG_APP_LOWER` | `Social Downloader` / `social-downloader` | Protected config folder names |
+| `COOKIES_ENV` | `SOCIAL_DL_COOKIES` | Env var set by `--set-cookies` |
+| `EDITOR_ENV` | `SOCIAL_DL_EDITOR` | Env var for `--edit-cookies` editor |
+| `OUTPUT_TEMPLATE` | `%(id)s_%(uploader).40s_%(title).70s.%(ext)s` | Filename template (ID first for offline skip) |
+
+Environment variables: `SOCIAL_DL_HOME`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`.
 
 ---
 
@@ -352,12 +554,15 @@ Output legend: `[ OK ]` new file(s) with size and elapsed time · `[SKIP]` alrea
 
 | Symptom | Fix |
 |---|---|
+| Where are my default cookies? | Run `sd --cookies-path`. Paste cookies with `sd --edit-cookies`, or import an export with `sd --install-cookies PATH`. |
+| How do I open `cookies.txt` with Notepad / mousepad / kate / TextEdit? | `sd --edit-cookies` picks the right editor automatically. Manual: `notepad "%APPDATA%\Social Downloader\cookies.txt"` (Windows), `mousepad ~/.config/social-downloader/cookies.txt` or `kate ...` (Linux), `open -t ~/.config/social-downloader/cookies.txt` (macOS). |
+| Local vs default cookies? | Local `cookies.txt` / `cookies/<site>.txt` in the data folder wins over the protected default. Pass `--cookies PATH` to force an exact file. Run `sd --show-paths` to see what's active. |
 | Does `sd --list` need cookies? | No. `--list` uses **no cookies**, so public channels list fine; private or login-only channels may list empty. Results are appended to `listed.txt` (or `--list-file PATH`) as `title \| id \| url`, and `sd listed.txt` downloads them. For private channels, use `sd <channel URL>` with cookies instead. |
 | Can I paste a Facebook `/reels/` page link like a YouTube channel? | No. `yt-dlp` handles single Facebook Reel/video links, but has no extractor for a page's Reels, Videos or Posts tab — `sd` shows a hint instead of an error. Open the tab, scroll, run `sd --collector` (or paste `collect.js` in the console), then paste the copied links into `urls.txt` and run `sd`. |
-| Does this work on macOS and Linux too? | Yes, same package and `pip install` command. Folder paths use `/` instead of `\`, `--set-home` / `--set-out` write to `~/.bashrc` or `~/.zshrc`, and `-b` accepts the browsers installed there (`chrome`, `firefox`, `safari`, ...). On Linux, browser cookies may need `python3-keyring` and `python3-pycryptodome`. |
-| `urls.txt`, `cookies.txt`, or `downloads/` is missing | No setup needed: `urls.txt` is auto-created with instructions; `cookies.txt` / `cookies/` are optional — without them `sd` falls back to browser cookies (`-b chrome` by default) or anonymous access for public content; `downloads/`, `clean.txt`, `archive.txt`, and `failed.txt` are auto-created when needed. Only a missing `--home` / input file triggers the disconnected-path prompt (`Enter` retry, `w` wait, `q` quit). |
-| Login / private-content errors | Re-export `cookies.txt`, or use `-b chrome`/`-b edge` with the browser closed |
-| `Chrome cookie DB` locked error | Close Chrome/Edge fully, or use `cookies.txt` |
+| Does this work on macOS and Linux too? | Yes, same package and `pip install` command. Folder paths use `/` instead of `\`, `--set-home` / `--set-out` / `--set-cookies` write to `~/.bashrc` or `~/.zshrc`, and `-b` accepts the browsers installed there (`chrome`, `firefox`, `safari`, ...). On Linux, browser cookies may need `python3-keyring` and `python3-pycryptodome`. |
+| `urls.txt`, `cookies.txt`, or `downloads/` is missing | No setup needed: `urls.txt` is auto-created with instructions; cookies are optional — `sd` falls back to the protected default, browser cookies (`-b chrome`), or anonymous access; downloads, `clean.txt`, `archive.txt`, and `failed.txt` are auto-created when needed. Only a missing `--home` / input file triggers the disconnected-path prompt (`Enter` retry, `w` wait, `q` quit). |
+| Login / private-content errors | Re-export cookies and run `sd --install-cookies PATH`, or use `-b chrome`/`-b edge` with the browser closed |
+| `Chrome cookie DB` locked error | Close Chrome/Edge fully, or use a `cookies.txt` file |
 | 403 / rate-limited on Instagram or X | Cookies required; also slow down with fewer links per run |
 | `yt-dlp not found` | `python -m pip install -U yt-dlp`, or let the script auto-install |
 | Some links fail | Re-run `sd failed.txt`; completed items are skipped |

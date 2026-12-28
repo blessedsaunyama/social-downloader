@@ -24,12 +24,24 @@ OUTPUT_DIR = "downloads"
 COOKIES_DIR = "cookies"
 COOKIES_FILE = "cookies.txt"
 COOKIES_FROM_BROWSER = "chrome"
+CONFIG_APP = "Social Downloader"
+CONFIG_APP_LOWER = "social-downloader"
+COOKIES_ENV = "SOCIAL_DL_COOKIES"
+EDITOR_ENV = "SOCIAL_DL_EDITOR"
+
+COOKIE_TEMPLATE = (
+    "# Netscape HTTP Cookie File\n"
+    "# Social Downloader default cookies - paste your exported cookies below this line.\n"
+    "# Open to edit: sd --edit-cookies   |   Show this path: sd --cookies-path\n"
+    "# Cookie extension: https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc?hl=en\n"
+)
 
 # ID first so links map to filenames without network access
 OUTPUT_TEMPLATE = "%(id)s_%(uploader).40s_%(title).70s.%(ext)s"
 
 # Resolved at the start of main()
 BASE = Path.cwd()
+DEFAULT_COOKIE_FILE = Path.cwd() / COOKIES_FILE
 
 SITE_NAMES = {
     "facebook.com": "facebook",
@@ -260,23 +272,93 @@ def check_cookies(cookies_file: Path) -> None:
         print(f"  ! {expired} expired cookie(s) in {cookies_file.name}; {valid} valid.")
 
 
-def cookie_args_for(url: str, browser: str, use_cookies: bool) -> list[str]:
-    """Choose per-site cookie file, cookies.txt, or browser cookies."""
+def config_dir() -> Path:
+    """Protected per-user folder, away from downloads and project clutter."""
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+        return base / CONFIG_APP
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else (Path.home() / ".config")
+    return base / CONFIG_APP_LOWER
+
+
+def default_cookies_path(create: bool = True) -> Path:
+    path = config_dir() / COOKIES_FILE
+    if create and not path.exists():
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(COOKIE_TEMPLATE, encoding="utf-8")
+        except OSError:
+            pass
+    return path
+
+
+def has_cookie_data(path: Path) -> bool:
+    """True when a Netscape cookie file has at least one non-comment line."""
+    try:
+        return any(
+            ln.strip() and not ln.lstrip().startswith("#")
+            for ln in path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        )
+    except OSError:
+        return False
+
+
+def effective_cookie_path(url: str, explicit: Path | None) -> Path | None:
+    """Explicit path > local cookies > protected default cookies."""
+    if explicit is not None:
+        return explicit if has_cookie_data(explicit) else None
+    site = site_of(url)
+    candidates = (
+        BASE / COOKIES_DIR / f"{site}.txt",
+        BASE / COOKIES_FILE,
+        config_dir() / COOKIES_DIR / f"{site}.txt",
+        DEFAULT_COOKIE_FILE,
+    )
+    for candidate in candidates:
+        try:
+            if candidate.exists() and has_cookie_data(candidate):
+                return candidate
+        except OSError:
+            pass
+    return None
+
+
+def cookie_args_for(url: str, browser: str, use_cookies: bool, explicit: Path | None = None) -> list[str]:
+    """Choose an explicit cookie file, local/default cookies, or browser cookies."""
     if not use_cookies:
         return []
-    site = site_of(url)
-    try:
-        per_site = BASE / COOKIES_DIR / f"{site}.txt"
-        if per_site.exists() and per_site.stat().st_size > 0:
-            return ["--cookies", str(per_site)]
-        fallback = BASE / COOKIES_FILE
-        if site == "facebook" and fallback.exists() and fallback.stat().st_size > 0:
-            return ["--cookies", str(fallback)]
-    except OSError:
-        pass  # disconnected drive: fall back to browser cookies
+    path = effective_cookie_path(url, explicit)
+    if path:
+        return ["--cookies", str(path)]
     if browser:
         return ["--cookies-from-browser", browser]
     return []
+
+
+def cookie_source_summary(explicit: Path | None) -> tuple[str, Path | None]:
+    """Describe the active cookie source for the banner."""
+    if explicit is not None:
+        return f"{explicit} (explicit)", explicit
+    local_site = BASE / COOKIES_DIR
+    if local_site.is_dir():
+        files = [p for p in local_site.glob("*.txt") if has_cookie_data(p)]
+        if files:
+            return f"{local_site} (local per-site)", None
+    for path, label in (
+        (BASE / COOKIES_FILE, "local"),
+        (config_dir() / COOKIES_DIR, "default per-site"),
+        (DEFAULT_COOKIE_FILE, "protected default"),
+    ):
+        try:
+            if path.is_dir():
+                if any(has_cookie_data(p) for p in path.glob("*.txt")):
+                    return f"{path} ({label})", None
+            elif path.exists() and has_cookie_data(path):
+                return f"{path} ({label})", path
+        except OSError:
+            pass
+    return f"empty - run sd --edit-cookies to paste cookies ({DEFAULT_COOKIE_FILE})", None
 
 
 def describe_cookies(args: list[str]) -> str:
@@ -420,6 +502,78 @@ def persist_env_var(name: str, path: Path) -> None:
     os.environ[name] = value
 
 
+def ask(prompt: str) -> str:
+    try:
+        return input(prompt).strip()
+    except (EOFError, KeyboardInterrupt):
+        return ""
+
+
+def open_with_editor(path: Path, editor: str | None = None) -> bool:
+    """Open a text file in Notepad (Windows), mousepad/kate (Linux) or TextEdit (Mac)."""
+    custom = editor or os.environ.get(EDITOR_ENV) or os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if custom:
+        try:
+            subprocess.Popen(custom.split() + [str(path)])
+            return True
+        except OSError as e:
+            print(f"  ! Could not start editor '{custom}': {e}")
+
+    if os.name == "nt":
+        for name in ("notepad.exe", "notepad"):
+            try:
+                subprocess.Popen([name, str(path)])
+                return True
+            except OSError:
+                continue
+    elif sys.platform == "darwin":
+        for cmd in (["open", "-t"], ["nano"], ["vim"], ["vi"]):
+            if shutil.which(cmd[0]):
+                if cmd[0] == "open":
+                    subprocess.Popen(cmd + [str(path)])
+                else:
+                    subprocess.run(cmd + [str(path)])
+                return True
+    else:
+        for name in ("mousepad", "kate", "gedit", "kwrite", "xed", "pluma", "leafpad", "xdg-open"):
+            if shutil.which(name):
+                subprocess.Popen([name, str(path)])
+                return True
+        for name in ("nano", "vim", "vi"):
+            if shutil.which(name):
+                subprocess.run([name, str(path)])
+                return True
+    return False
+
+
+def open_folder(path: Path) -> bool:
+    """Open a folder in Explorer (Windows), Finder (Mac) or the file manager (Linux)."""
+    path.mkdir(parents=True, exist_ok=True)
+    cmd = (["explorer", str(path)] if os.name == "nt"
+           else ["open", str(path)] if sys.platform == "darwin"
+           else ["xdg-open", str(path)])
+    try:
+        subprocess.Popen(cmd)
+        return True
+    except OSError:
+        return False
+
+
+def resolve_base(args, cwd: Path, env_home: str) -> Path:
+    if args.home:
+        return Path(args.home).expanduser().resolve()
+    if has_local_data(cwd):
+        return cwd
+    if env_home:
+        return Path(env_home).expanduser().resolve()
+    return cwd
+
+
+def resolve_out_root(args, base: Path) -> Path:
+    custom = args.out or os.environ.get("SOCIAL_DL_DOWNLOADS")
+    return Path(custom).expanduser().resolve() if custom else base / OUTPUT_DIR
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sd",
@@ -435,10 +589,13 @@ def build_parser() -> argparse.ArgumentParser:
             "  sd -l 20 https://www.youtube.com/@SomeChannel/videos\n"
             "  sd --after 20260101 https://www.tiktok.com/@creator\n"
             "  sd --list https://www.youtube.com/@SomeChannel/videos\n"
+            "  sd listed.txt\n"
             "  sd --audio https://www.youtube.com/watch?v=VIDEO_ID\n"
             "  sd failed.txt\n"
-            "  sd --list https://www.youtube.com/@SomeChannel/videos\n"
-            "  sd listed.txt\n"
+            "  sd --cookies-path\n"
+            "  sd --edit-cookies\n"
+            "  sd --install-cookies C:\\Downloads\\cookies.txt\n"
+            "  sd --show-paths\n"
             "  sd --set-home C:\\path\\to\\reels-data\n"
             "  sd --set-out D:\\Videos\n"
         ),
@@ -458,6 +615,34 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-b", "--browser", metavar="NAME",
         help=f"Browser for cookies: chrome, edge, firefox, ... or none (default: {COOKIES_FROM_BROWSER})",
+    )
+    parser.add_argument(
+        "--cookies", "--cookies-file", metavar="PATH", dest="cookies",
+        help="Use this exact cookies.txt (overrides local and protected default cookies)",
+    )
+    parser.add_argument(
+        "--set-cookies", metavar="PATH",
+        help="Permanently save a custom cookies.txt (sets SOCIAL_DL_COOKIES) and exit",
+    )
+    parser.add_argument(
+        "--cookies-path", action="store_true",
+        help="Print the protected default cookies.txt path and exit",
+    )
+    parser.add_argument(
+        "--edit-cookies", "--open-cookies", action="store_true", dest="edit_cookies",
+        help="Open the protected default cookies.txt in an editor and exit",
+    )
+    parser.add_argument(
+        "--install-cookies", "--save-cookies", metavar="PATH", dest="install_cookies",
+        help="Copy an exported cookies.txt into the protected default location and exit",
+    )
+    parser.add_argument(
+        "--reset-cookies", action="store_true",
+        help="Clear the protected default cookies.txt (use --yes to skip confirmation)",
+    )
+    parser.add_argument(
+        "--editor", metavar="CMD",
+        help="Editor command for --edit-cookies (e.g. 'code --wait' or 'nano')",
     )
     parser.add_argument("--no-cookies", action="store_true", help="Do not use any cookies")
     parser.add_argument("--audio", action="store_true", help="Extract audio only (MP3)")
@@ -490,6 +675,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Permanently save the default downloads folder (sets SOCIAL_DL_DOWNLOADS) and exit",
     )
     parser.add_argument(
+        "--show-paths", "--paths", action="store_true", dest="show_paths",
+        help="Print all resolved folders and files (data, downloads, cookies) and exit",
+    )
+    parser.add_argument(
+        "--open-home", action="store_true",
+        help="Open the data folder in Explorer / Finder / file manager and exit",
+    )
+    parser.add_argument(
+        "--open-out", action="store_true",
+        help="Open the downloads folder in Explorer / Finder / file manager and exit",
+    )
+    parser.add_argument(
+        "--yes", action="store_true",
+        help="Answer yes to confirmation prompts (e.g. --reset-cookies --yes)",
+    )
+    parser.add_argument(
         "--collector", action="store_true",
         help="Print the Facebook Reels browser console collector (collect.js)",
     )
@@ -501,27 +702,104 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
-    global BASE
+    global BASE, DEFAULT_COOKIE_FILE
     args = build_parser().parse_intermixed_args()
     if args.collector:
         print((Path(__file__).resolve().parent / "collect.js").read_text(encoding="utf-8"))
         return
-    if args.set_home or args.set_out:
-        for name, raw in (("SOCIAL_DL_HOME", args.set_home), ("SOCIAL_DL_DOWNLOADS", args.set_out)):
+    if args.set_home or args.set_out or args.set_cookies:
+        for name, raw in (
+            ("SOCIAL_DL_HOME", args.set_home),
+            ("SOCIAL_DL_DOWNLOADS", args.set_out),
+            (COOKIES_ENV, args.set_cookies),
+        ):
             if raw:
                 persist_env_var(name, Path(raw).expanduser().resolve())
         return
 
+    DEFAULT_COOKIE_FILE = default_cookies_path()
+    if args.cookies_path:
+        print(DEFAULT_COOKIE_FILE)
+        return
+    if args.edit_cookies:
+        print(f"Opening: {DEFAULT_COOKIE_FILE}")
+        if not open_with_editor(DEFAULT_COOKIE_FILE, args.editor):
+            print_box(
+                f"Could not open an editor automatically.\n"
+                f"  Open this file yourself: {DEFAULT_COOKIE_FILE}\n"
+                '  Or set one: --editor "notepad" / --editor "mousepad" / --editor "nano"'
+            )
+        return
+    if args.install_cookies:
+        src = Path(args.install_cookies).expanduser().resolve()
+        if not src.is_file():
+            print_box(f"Cookies file not found:\n  {src}")
+            return
+        if has_cookie_data(DEFAULT_COOKIE_FILE):
+            backup = DEFAULT_COOKIE_FILE.with_name("cookies.bak.txt")
+            try:
+                backup.write_bytes(DEFAULT_COOKIE_FILE.read_bytes())
+                print(f"Backed up previous cookies to: {backup}")
+            except OSError as e:
+                print(f"  ! Could not back up previous cookies: {e}")
+        try:
+            DEFAULT_COOKIE_FILE.write_bytes(src.read_bytes())
+            print(f"Installed cookies from: {src}")
+            print(f"Saved to: {DEFAULT_COOKIE_FILE}")
+            check_cookies(DEFAULT_COOKIE_FILE)
+        except OSError as e:
+            print_box(f"Could not copy cookies: {e}")
+        return
+    if args.reset_cookies:
+        if not args.yes:
+            ans = ask(f"Clear cookies in {DEFAULT_COOKIE_FILE}? [y/N]: ")
+            if ans.lower() not in ("y", "yes"):
+                print("Nothing changed.")
+                return
+        try:
+            DEFAULT_COOKIE_FILE.write_text(COOKIE_TEMPLATE, encoding="utf-8")
+            print(f"Cleared cookies: {DEFAULT_COOKIE_FILE}")
+        except OSError as e:
+            print_box(f"Could not reset cookies: {e}")
+        return
+
     cwd = Path.cwd().resolve()
-    env_home = os.environ.get("SOCIAL_DL_HOME", "").strip()
-    if args.home:
-        BASE = Path(args.home).expanduser().resolve()
-    elif has_local_data(cwd):
-        BASE = cwd
-    elif env_home:
-        BASE = Path(env_home).expanduser().resolve()
-    else:
-        BASE = cwd
+    BASE = resolve_base(args, cwd, os.environ.get("SOCIAL_DL_HOME", "").strip())
+    out_root = resolve_out_root(args, BASE)
+    list_path = Path(args.list_file).expanduser().resolve() if args.list_file else BASE / LIST_FILE
+
+    explicit_cookies = None
+    if args.cookies:
+        p = Path(args.cookies).expanduser().resolve()
+        if not p.is_file():
+            print_box(f"Cookies file not found:\n  {p}\n\nCreate one with: sd --edit-cookies")
+            return
+        explicit_cookies = p
+    elif os.environ.get(COOKIES_ENV, "").strip():
+        p = Path(os.environ[COOKIES_ENV].strip()).expanduser().resolve()
+        if p.is_file():
+            explicit_cookies = p
+
+    if args.show_paths:
+        summary, _ = cookie_source_summary(explicit_cookies)
+        print_box(
+            f"Data folder:       {BASE}\n"
+            f"Downloads folder:  {out_root}{os.sep}<site>{os.sep}\n"
+            f"Default cookies:   {DEFAULT_COOKIE_FILE}\n"
+            f"Active cookies:    {summary}\n"
+            f"URLs file:         {BASE / URLS_FILE}\n"
+            f"Clean list:        {BASE / 'clean.txt'}\n"
+            f"Listed links:      {list_path}\n"
+            f"Failed list:       {BASE / 'failed.txt'}\n"
+            f"Download archive:  {BASE / 'archive.txt'}"
+        )
+        return
+    if args.open_home or args.open_out:
+        target = BASE if args.open_home else out_root
+        if not open_folder(target):
+            print_box(f"Could not open folder automatically:\n  {target}")
+        return
+
     if not wait_for_path(BASE, "Data folder", create=True):
         return
 
@@ -570,9 +848,6 @@ def main() -> None:
     elif browser.lower() == "none":
         browser = ""
 
-    custom_out = args.out or os.environ.get("SOCIAL_DL_DOWNLOADS")
-    out_root = Path(custom_out).expanduser().resolve() if custom_out else BASE / OUTPUT_DIR
-    list_path = Path(args.list_file).expanduser().resolve() if args.list_file else BASE / LIST_FILE
     if not args.list and not wait_for_path(out_root, "Downloads folder", create=True):
         return
     cleaned_path = BASE / "clean.txt"
@@ -583,15 +858,18 @@ def main() -> None:
         f"Social Downloader v{__version__}  |  {total} URL(s) from {label}\n"
         f"  {__author__}  -  {__website__}\n"
         f"  Data: {BASE}    Clean list: {cleaned_path.name}\n"
-        f"  Downloads: {out_root}\\<site>\\"
+        f"  Downloads: {out_root}{os.sep}<site>{os.sep}"
     )
-    if not args.no_cookies:
-        fallback = BASE / COOKIES_FILE
-        if fallback.exists() and fallback.stat().st_size > 0:
-            print(f"Cookies: {fallback.name} (Facebook) / per-site files / browser ({browser or 'off'})")
-            check_cookies(fallback)
-        else:
-            print(f"Cookies: per-site files in {COOKIES_DIR}/ or browser ({browser or 'off'})")
+    if args.no_cookies:
+        print("Cookies: disabled (--no-cookies)")
+    elif args.list:
+        print("Cookies: none (--list uses no cookies)")
+    else:
+        summary, chosen = cookie_source_summary(explicit_cookies)
+        print(f"Cookies: {summary}")
+        print(f"         Browser fallback: {browser or 'off'}")
+        if chosen and has_cookie_data(chosen):
+            check_cookies(chosen)
     print()
 
     ytdlp = ensure_ytdlp(out_root)
@@ -622,7 +900,7 @@ def main() -> None:
         site_dir = out_root / site
         rid = id_from_url(url)
         online = is_online()
-        cookie_args = [] if args.list else cookie_args_for(url, browser, not args.no_cookies)
+        cookie_args = [] if args.list else cookie_args_for(url, browser, not args.no_cookies, explicit_cookies)
 
         # Check by ID first, then verify size and extension against yt-dlp metadata
         existing = existing_for_id(site_dir, rid) if not args.list else []
@@ -756,7 +1034,7 @@ def main() -> None:
     print_box(
         f"{progress_bar(total, total)}  100%  |  done in {fmt_duration(time.monotonic() - started)}\n"
         f"  OK: {ok}   Skipped: {skipped}   Failed: {failed}   Total: {total}\n"
-        f"  New data: {fmt_size(total_bytes)}   Folder: {out_root.name}\\\n"
+        f"  New data: {fmt_size(total_bytes)}   Output folder: {out_root}\n"
         + (f"  Failed URLs saved to {failed_path.name} -- retry with: sd failed.txt" if failed_urls else "")
     )
 
