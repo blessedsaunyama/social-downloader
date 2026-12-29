@@ -38,7 +38,9 @@ Uninstalling removes `sd` / `social-dl` only. Your links, cookies, `settings.txt
 
 ```powershell
 reg delete "HKCU\Environment" /v SOCIAL_DL_HOME /f
+reg delete "HKCU\Environment" /v SOCIAL_DL_OUT_MODE /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_DOWNLOADS /f
+reg delete "HKCU\Environment" /v SOCIAL_DL_URLS /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_COOKIES /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_QUALITY /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_MIN_FREE_GIB /f
@@ -69,6 +71,7 @@ On macOS/Linux, delete the `export SOCIAL_DL_*` lines from `~/.bashrc` or `~/.zs
 ```powershell
 sd                                              # download everything in urls.txt
 sd https://www.facebook.com/reel/1234567890/    # download one pasted link
+sd --urls                                       # open urls.txt to paste links and save
 sd --settings                                   # open settings.txt in your editor
 sd --edit-cookies                               # open the protected default cookies.txt
 sd --show-paths                                 # see every folder and file in use
@@ -111,7 +114,9 @@ Full contents of the default `settings.txt`:
 # Individual commands (--set-quality, --set-out, ...) also save into this same file.
 
 SOCIAL_DL_HOME=                 # data folder: urls.txt, cookies.txt, archive.txt, clean.txt, failed.txt
-SOCIAL_DL_DOWNLOADS=            # downloads folder (videos go in <folder>/<site>/)
+SOCIAL_DL_OUT_MODE=default      # default = <user>/Videos/<app name>, current = folder where sd is run
+SOCIAL_DL_DOWNLOADS=            # custom downloads root (blank = built-in default; -o / --out overrides)
+SOCIAL_DL_URLS=                 # exact urls.txt path (blank = local urls.txt, else <data folder>/urls.txt)
 SOCIAL_DL_COOKIES=              # exact cookies.txt path (blank = local cookies, protected default, browser)
 SOCIAL_DL_EDITOR=               # editor for --edit-cookies / --settings
 SOCIAL_DL_QUALITY=720           # max video height in pixels ('best' = no cap)
@@ -131,7 +136,9 @@ SOCIAL_DL_LIST_FILE=            # file for --list results (blank = listed.txt in
 | Command | Key in `settings.txt` |
 |---|---|
 | `sd --set-home PATH` | `SOCIAL_DL_HOME` |
-| `sd --set-out PATH` | `SOCIAL_DL_DOWNLOADS` |
+| `sd --set-out-mode default\|current` | `SOCIAL_DL_OUT_MODE` |
+| `sd --set-out PATH` | `SOCIAL_DL_DOWNLOADS` (also sets mode to `default`) |
+| `sd --set-urls PATH` | `SOCIAL_DL_URLS` |
 | `sd --set-cookies PATH` | `SOCIAL_DL_COOKIES` |
 | `sd --set-editor CMD` | `SOCIAL_DL_EDITOR` |
 | `sd --set-quality HEIGHT` | `SOCIAL_DL_QUALITY` |
@@ -169,53 +176,89 @@ It is created automatically with a comment header the first time you run any `sd
 
 So: **local `cookies.txt` / `cookies/` in your current data folder wins if present; otherwise the protected default is used; or pass an exact path with `--cookies`.** If a file exists but has no cookie lines, `sd` continues to the next source.
 
-### Data folder and downloads folder
+### Data folder, downloads folder and `urls.txt`
 
-The program is installed once; the data is chosen per run:
+The program is installed once; folders are resolved in this order every time you run `sd`.
 
-| Priority | Data folder (`urls.txt`, `cookies.txt`, `cookies/`, `archive.txt`, `clean.txt`, `listed.txt`, `failed.txt`) |
+**Data folder** (holds `urls.txt`, `cookies.txt`, `cookies/`, `archive.txt`, `clean.txt`, `listed.txt`, `failed.txt`):
+
+| Priority | Source |
 |---|---|
 | 1 | `--home PATH` — one-off override |
 | 2 | Current folder, **if it has `urls.txt`, `cookies.txt`, or `cookies/`** |
-| 3 | `SOCIAL_DL_HOME` — saved default |
+| 3 | `SOCIAL_DL_HOME` — saved default in `settings.txt` |
 | 4 | Current folder — creates a fresh `urls.txt` |
 
-Generated files (`clean.txt`, `archive.txt`, `failed.txt`, `listed.txt`) do **not** count as local data, so running `sd` in an empty folder won't replace your saved default. The banner prints `Data:`, `Downloads:` and `Cookies:` so you can always see which sources were chosen.
+Generated files (`clean.txt`, `archive.txt`, `failed.txt`, `listed.txt`) do **not** count as local data, so running `sd` in an empty folder won't replace your saved default.
 
-| Priority | Downloads folder (videos saved in `<downloads folder>/<site>/`) |
+**Downloads root** — videos always go into `<downloads root>/<site>/` (auto subfolders like `youtube/`, `facebook/`, `x/`, `linkedin/`, `tiktok/`, `instagram/`, `vimeo/`, `reddit/`, `twitch/`, `threads/`, `pinterest/`):
+
+| Priority | Source | Where videos land |
+|---|---|---|
+| 1 | `-o PATH` / `--out PATH` — one-off override | `<PATH>/<site>/` |
+| 2 | `--out-mode current` (one run) or `SOCIAL_DL_OUT_MODE=current` in `settings.txt` | `<folder where you ran sd>/<site>/` |
+| 3 | `SOCIAL_DL_DOWNLOADS` — saved custom path in `settings.txt` | `<PATH>/<site>/` |
+| 4 | Built-in default (`SOCIAL_DL_OUT_MODE=default`) | `<user>/Videos/<app name>/<site>/` |
+
+Built-in default download roots (nothing to configure):
+
+| OS | Built-in downloads root |
 |---|---|
-| 1 | `-o PATH` / `--out PATH` — one-off override |
-| 2 | `SOCIAL_DL_DOWNLOADS` — saved default |
-| 3 | `<data folder>/downloads` |
+| Windows | `C:\Users\<you>\Videos\Social Downloader\<site>\` |
+| macOS / Linux | `~/Videos/social-downloader/<site>/` |
 
-Set your permanent folders once:
+So with no flags and blank `SOCIAL_DL_DOWNLOADS`, every run saves to `C:\Users\<you>\Videos\Social Downloader\youtube\`, `...\facebook\`, `...\x\`, etc. Set `SOCIAL_DL_OUT_MODE=current` (`sd --set-out-mode current`) if you want the folder where you launched `sd` instead — subfolders are still created. `-o` / `--out` always wins for that one run. Setting `sd --set-out PATH` saves your custom path and switches mode back to `default` automatically.
+
+**`urls.txt` (default input):** with no links on the command line, `sd` always reads `urls.txt` from the resolved data folder (or from `SOCIAL_DL_URLS` if you set a fixed path — see below). Passing links or a file as a parameter overrides it for that run:
+
+```powershell
+sd --urls                  # open urls.txt in Notepad / mousepad / kate / TextEdit (creates it if missing)
+sd --urls-path             # print the exact urls.txt path in use
+sd                         # download every link in that urls.txt
+sd https://... https://... # one-off links, ignores urls.txt for this run
+sd my_links.txt            # one-off links file, ignores urls.txt for this run
+sd --urls-file D:\my\list.txt   # one-off exact urls.txt path
+sd --set-urls "D:\reels\urls.txt"  # make a fixed urls.txt path that never depends on current folder
+```
+
+Setting `SOCIAL_DL_URLS` in `settings.txt` means `sd --urls`, `sd --urls-path`, and plain `sd` all use that exact file from **any** folder or drive — no reliance on the current folder.
+
+Set permanent defaults once (all saved into `settings.txt`, effective immediately):
 
 **Windows (PowerShell):**
 ```powershell
+sd --set-out-mode default
+sd --set-out  "C:\Users\sauny\Videos\Social Downloader"
 sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
-sd --set-out  "C:\Users\sauny\Videos\social_dl"
+sd --set-urls "C:\Users\sauny\Documents\Code\scripts\reels\urls.txt"
 sd --set-cookies "C:\Users\sauny\AppData\Roaming\Social Downloader\cookies.txt"
 ```
 **macOS / Linux:**
 ```bash
+sd --set-out-mode default
+sd --set-out  "$HOME/Videos/social-downloader"
 sd --set-home "$HOME/reels-data"
-sd --set-out  "$HOME/Videos/social_dl"
+sd --set-urls "$HOME/reels-data/urls.txt"
 sd --set-cookies "$HOME/.config/social-downloader/cookies.txt"
 ```
-`--set-home`, `--set-out` and `--set-cookies` save directly into `settings.txt` in the protected config folder (`sd --settings`) and take effect immediately. You can also edit those lines in `settings.txt` by hand.
+All `--set-*` commands save directly into `settings.txt` in the protected config folder (`sd --settings`); you can also edit those lines by hand. Run `sd --show-paths` to see every resolved path and the active download root mode.
 
-Old-style environment variables still work as a fallback if you set them manually:
+Old-style environment variables still work as a fallback if you set them manually (non-blank `settings.txt` lines override them):
 
 | OS | Manual command |
 |---|---|
 | Windows (PowerShell) | `setx SOCIAL_DL_HOME "C:\Users\sauny\Documents\Code\scripts\reels"` |
-| Windows (PowerShell) | `setx SOCIAL_DL_DOWNLOADS "C:\Users\sauny\Videos\social_dl"` |
+| Windows (PowerShell) | `setx SOCIAL_DL_OUT_MODE "default"` (or `"current"`) |
+| Windows (PowerShell) | `setx SOCIAL_DL_DOWNLOADS "C:\Users\sauny\Videos\Social Downloader"` |
+| Windows (PowerShell) | `setx SOCIAL_DL_URLS "C:\Users\sauny\Documents\Code\scripts\reels\urls.txt"` |
 | Windows (PowerShell) | `setx SOCIAL_DL_COOKIES "C:\Users\sauny\AppData\Roaming\Social Downloader\cookies.txt"` |
 | macOS / Linux | `export SOCIAL_DL_HOME="$HOME/reels-data"` |
-| macOS / Linux | `export SOCIAL_DL_DOWNLOADS="$HOME/Videos/social_dl"` |
+| macOS / Linux | `export SOCIAL_DL_OUT_MODE="default"` (or `"current"`) |
+| macOS / Linux | `export SOCIAL_DL_DOWNLOADS="$HOME/Videos/social-downloader"` |
+| macOS / Linux | `export SOCIAL_DL_URLS="$HOME/reels-data/urls.txt"` |
 | macOS / Linux | `export SOCIAL_DL_COOKIES="$HOME/.config/social-downloader/cookies.txt"` |
 
-Paths are handled by Python's `pathlib`, so `\` on Windows and `/` on macOS/Linux both work. You can run `sd` from any drive or folder — it still uses your saved folders unless that folder has its own `urls.txt`/cookies.
+Paths are handled by Python's `pathlib`, so `\` on Windows and `/` on macOS/Linux both work.
 
 ---
 
@@ -234,6 +277,10 @@ Flags start with `-` or `--` and can appear **before, between, or after** links.
 | `--settings-path` | — | Print the `settings.txt` path and exit | `sd --settings-path` |
 | `--show-settings` | — | Print the contents of `settings.txt` and exit | `sd --show-settings` |
 | `--reset-settings` | — | Restore default `settings.txt` (asks first, or `--yes`) | `sd --reset-settings --yes` |
+| `--urls`, `--edit-urls`, `--open-urls` | — | Open `urls.txt` in an editor to paste links (creates it if missing) and exit | `sd --urls` |
+| `--urls-path` | — | Print the exact `urls.txt` path in use and exit | `sd --urls-path` |
+| `--urls-file PATH` | `SOCIAL_DL_URLS` or data folder | Use this exact `urls.txt` path for one run | `sd --urls-file D:\links.txt` |
+| `--set-urls PATH` | — | Save a fixed `urls.txt` path into `settings.txt` and exit | `sd --set-urls D:\reels\urls.txt` |
 | `-l`, `--limit N` | unlimited (or `SOCIAL_DL_LIMIT`) | Max items per channel/playlist (`--playlist-end N`) | `sd -l 20 https://www.youtube.com/@Channel/videos` |
 | `--after YYYYMMDD` | none (or `SOCIAL_DL_AFTER`) | Only items uploaded on/after that date (`--dateafter`) | `sd --after 20260101 https://www.youtube.com/@Channel/videos` |
 | `-q`, `--quality HEIGHT` | `720` (or `SOCIAL_DL_QUALITY`) | Max video height in pixels; picks the highest available **≤ HEIGHT** (so if 720p isn't available, picks the highest lower quality); `best` / `0` = no cap | `sd -q 1080` · `sd --quality best` |
@@ -250,9 +297,11 @@ Flags start with `-` or `--` and can appear **before, between, or after** links.
 | `--list-file PATH` | `<data folder>/listed.txt` (or `SOCIAL_DL_LIST_FILE`) | Change where `--list` appends its results | `sd --list --list-file channels.txt <channel URL>` |
 | `-s`, `--site NAME` | auto from URL (or `SOCIAL_DL_SITE`) | Force the subfolder name under the downloads folder | `sd -s sermons https://youtube.com/@Channel/videos` |
 | `--home PATH` | local data or `SOCIAL_DL_HOME` | One-off data folder override | `sd --home D:\reels-data` |
-| `-o`, `--out PATH` | `SOCIAL_DL_DOWNLOADS` or `<data folder>/downloads` | One-off downloads folder override | `sd --out D:\Videos` |
+| `-o`, `--out PATH` | `SOCIAL_DL_OUT_MODE` / built-in root | One-off downloads folder override (wins over mode and saved paths) | `sd --out D:\Videos` |
+| `--out-mode default\|current` | `default` (`SOCIAL_DL_OUT_MODE`) | Download root for one run: `<user>/Videos/<app>` or current folder; `-o` still overrides | `sd --out-mode current` |
+| `--set-out-mode default\|current` | `default` | Save download root mode into `settings.txt` and exit | `sd --set-out-mode current` |
 | `--set-home PATH` | — | Save data folder into `settings.txt` and exit | `sd --set-home D:\reels-data` |
-| `--set-out PATH` | — | Save downloads folder into `settings.txt` and exit | `sd --set-out D:\Videos` |
+| `--set-out PATH` | — | Save custom downloads root into `settings.txt` (sets mode to `default`) and exit | `sd --set-out D:\Videos` |
 | `--show-paths`, `--paths` | — | Print all resolved folders and files and exit | `sd --show-paths` |
 | `--open-home` | — | Open the data folder in Explorer / Finder / file manager and exit | `sd --open-home` |
 | `--open-out` | — | Open the downloads folder in Explorer / Finder / file manager and exit | `sd --open-out` |
@@ -262,7 +311,7 @@ Flags start with `-` or `--` and can appear **before, between, or after** links.
 | `--edit-cookies`, `--open-cookies` | — | Open the protected default `cookies.txt` in an editor and exit | `sd --edit-cookies` |
 | `--install-cookies`, `--save-cookies PATH` | — | Copy an exported `cookies.txt` into the protected default (backs up the old one) and exit | `sd --install-cookies C:\Downloads\cookies.txt` |
 | `--reset-cookies` | — | Clear the protected default `cookies.txt` back to the blank template | `sd --reset-cookies --yes` |
-| `--editor CMD` | Notepad / mousepad / kate / TextEdit | Editor command for `--edit-cookies`, or set `SOCIAL_DL_EDITOR` | `sd --editor "code --wait" --edit-cookies` |
+| `--editor CMD` | Notepad / mousepad / kate / TextEdit | Editor command for `--edit-cookies`, `--urls`, `--settings`, or set `SOCIAL_DL_EDITOR` | `sd --editor "code --wait" --edit-cookies` |
 | `--yes` | off | Answer yes to confirmation prompts (e.g. `--reset-cookies --yes`) | `sd --reset-cookies --yes` |
 | `-b`, `--browser NAME` | `chrome` (or `SOCIAL_DL_BROWSER`) | Browser for cookies: `chrome`, `edge`, `firefox`, `brave`, `safari`, or `none` | `sd -b edge https://x.com/user/status/123/` |
 | `--no-cookies` | off | Ignore all cookie files and browser cookies | `sd --no-cookies https://www.youtube.com/watch?v=ID` |
@@ -330,8 +379,10 @@ sd --home D:\reels-data --out D:\Videos
 sd --home D:\reels-data --out "G:\My Drive\Downloads" https://www.facebook.com/reel/123/
 
 # Permanent defaults (saved in settings.txt, effective immediately)
+sd --set-out-mode default
 sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
-sd --set-out  "C:\Users\sauny\Videos\social_dl"
+sd --set-out  "C:\Users\sauny\Videos\Social Downloader"
+sd --set-urls "C:\Users\sauny\Documents\Code\scripts\reels\urls.txt"
 ```
 
 ### Settings commands
@@ -343,7 +394,12 @@ sd --show-settings               # print settings.txt in the terminal
 sd --reset-settings              # restore defaults (asks first)
 sd --reset-settings --yes        # restore defaults without asking
 
+# Open urls.txt to paste links and save
+sd --urls                        # open urls.txt in Notepad / mousepad / kate / TextEdit
+sd --urls-path                   # print its exact path
+
 # Individual settings (all saved into settings.txt)
+sd --set-out-mode default        # default = Videos/<app>; 'current' = folder where sd is run
 sd --set-quality 720
 sd --set-min-free 5
 sd --set-limit 20
@@ -353,7 +409,8 @@ sd --set-audio false
 sd --set-editor "notepad"
 sd --set-cookies "C:\Users\sauny\AppData\Roaming\Social Downloader\cookies.txt"
 sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
-sd --set-out  "C:\Users\sauny\Videos\social_dl"
+sd --set-out  "C:\Users\sauny\Videos\Social Downloader"
+sd --set-urls "C:\Users\sauny\Documents\Code\scripts\reels\urls.txt"
 ```
 
 ### Low disk space — switch drive, pause, or continue
@@ -551,7 +608,7 @@ Powered by `yt-dlp`'s extractors. Status reflects [yt-dlp's supported sites list
 
 ### A. Paste links directly
 
-Copy any supported URL and pass it to `sd` (see commands above), or paste many links into `urls.txt`. Messy text, quotes, commas, and multiple links per line are fine; duplicates are removed automatically.
+Copy any supported URL and pass it to `sd` (see commands above), or run `sd --urls` to open `urls.txt` in your editor, paste many links and save. Messy text, quotes, commas, and multiple links per line are fine; duplicates are removed automatically.
 
 ### B. Facebook Reels tab collector (`collect.js`)
 
@@ -658,7 +715,7 @@ collectReels();
 | `clean.txt` | Auto-generated deduplicated URL list |
 | `failed.txt` | Auto-generated when a link fails (retry with `sd failed.txt`) |
 | `archive.txt` | Auto-generated record of downloaded IDs (skip on future runs) |
-| `downloads/<site>/` | Videos grouped by platform (if using `<data folder>/downloads`) |
+| `downloads/<site>/` | Videos grouped by platform (only if you set downloads root to the data folder) |
 | `collect.js` | Browser console script for Facebook Reels links |
 | `cookies.txt` | Optional local cookie export (gitignored) |
 | `cookies/` | Optional local per-site cookie exports (gitignored) |
@@ -682,7 +739,9 @@ These constants at the top of `cli.py` are the built-in defaults; you can edit t
 |---|---|---|
 | `URLS_FILE` | `urls.txt` | Default input file |
 | `LIST_FILE` | `listed.txt` | Default `--list` output file |
-| `OUTPUT_DIR` | `downloads` | Default downloads subfolder under the data folder |
+| `OUTPUT_DIR` / `APP_DOWNLOADS_DIR` | `downloads` / `Social Downloader` (`social-downloader` on macOS/Linux) | Legacy subfolder name and built-in default app folder under `<user>/Videos` |
+| `OUT_MODE_ENV` / `OUT_MODE_DEFAULT` / `OUT_MODE_CURRENT` | `SOCIAL_DL_OUT_MODE` / `default` / `current` | Built-in Videos/<app> vs current-folder download root |
+| `URLS_ENV` | `SOCIAL_DL_URLS` | Fixed `urls.txt` path independent of current folder |
 | `COOKIES_DIR` | `cookies` | Per-site local cookie folder name |
 | `COOKIES_FILE` | `cookies.txt` | Local and protected default cookie filename |
 | `COOKIES_FROM_BROWSER` | `chrome` | Default browser for `-b` fallback |
@@ -698,7 +757,7 @@ These constants at the top of `cli.py` are the built-in defaults; you can edit t
 | `AUDIO_ENV` / `SITE_ENV` / `LIST_FILE_ENV` | `SOCIAL_DL_AUDIO` / `SOCIAL_DL_SITE` / `SOCIAL_DL_LIST_FILE` | Default audio mode, site folder, `--list` output file |
 | `OUTPUT_TEMPLATE` | `%(id)s_%(uploader).40s_%(title).70s.%(ext)s` | Filename template (ID first for offline skip) |
 
-Environment variables (all also managed by `settings.txt`): `SOCIAL_DL_HOME`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`, `SOCIAL_DL_MIN_FREE_GIB`, `SOCIAL_DL_QUALITY`, `SOCIAL_DL_LIMIT`, `SOCIAL_DL_AFTER`, `SOCIAL_DL_BROWSER`, `SOCIAL_DL_AUDIO`, `SOCIAL_DL_SITE`, `SOCIAL_DL_LIST_FILE`.
+Environment variables (all also managed by `settings.txt`): `SOCIAL_DL_HOME`, `SOCIAL_DL_OUT_MODE`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_URLS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`, `SOCIAL_DL_MIN_FREE_GIB`, `SOCIAL_DL_QUALITY`, `SOCIAL_DL_LIMIT`, `SOCIAL_DL_AFTER`, `SOCIAL_DL_BROWSER`, `SOCIAL_DL_AUDIO`, `SOCIAL_DL_SITE`, `SOCIAL_DL_LIST_FILE`.
 
 ---
 
@@ -707,6 +766,8 @@ Environment variables (all also managed by `settings.txt`): `SOCIAL_DL_HOME`, `S
 | Symptom | Fix |
 |---|---|
 | Where are my settings saved / how do I open them? | All settings are in one `settings.txt` next to the default cookies file. Run `sd --settings` to open it in Notepad / mousepad / kate / TextEdit, `sd --settings-path` to see its path, `sd --show-settings` to print it, or `sd --reset-settings --yes` to restore defaults. Deleting the file also resets everything. Individual `--set-*` commands edit this same file. |
+| Where are videos saved by default / can I use the current folder? | Built-in default is `C:\Users\<you>\Videos\Social Downloader\<site>\` (macOS/Linux `~/Videos/social-downloader/<site>/`). To use the folder where you run `sd` instead: `sd --set-out-mode current` (or `--out-mode current` for one run). `-o` / `--out PATH` always overrides either for that run. |
+| How do I open `urls.txt` so I can paste links? | `sd --urls` opens it in your editor (creates it if missing). `sd --urls-path` prints the exact path. Plain `sd` always reads that file unless you pass links, a file, or `--urls-file PATH` as a parameter. Set `sd --set-urls PATH` for a fixed path that never depends on the current folder. |
 | Where are my default cookies? | Run `sd --cookies-path`. Paste cookies with `sd --edit-cookies`, or import an export with `sd --install-cookies PATH`. |
 | How do I open `cookies.txt` with Notepad / mousepad / kate / TextEdit? | `sd --edit-cookies` picks the right editor automatically. Manual: `notepad "%APPDATA%\Social Downloader\cookies.txt"` (Windows), `mousepad ~/.config/social-downloader/cookies.txt` or `kate ...` (Linux), `open -t ~/.config/social-downloader/cookies.txt` (macOS). |
 | Local vs default cookies? | Local `cookies.txt` / `cookies/<site>.txt` in the data folder wins over the protected default. Pass `--cookies PATH` to force an exact file. Run `sd --show-paths` to see what's active. |

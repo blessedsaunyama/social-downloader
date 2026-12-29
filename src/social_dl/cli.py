@@ -39,6 +39,11 @@ BROWSER_ENV = "SOCIAL_DL_BROWSER"
 AUDIO_ENV = "SOCIAL_DL_AUDIO"
 SITE_ENV = "SOCIAL_DL_SITE"
 LIST_FILE_ENV = "SOCIAL_DL_LIST_FILE"
+URLS_ENV = "SOCIAL_DL_URLS"
+OUT_MODE_ENV = "SOCIAL_DL_OUT_MODE"
+OUT_MODE_DEFAULT = "default"
+OUT_MODE_CURRENT = "current"
+APP_DOWNLOADS_DIR = CONFIG_APP if os.name == "nt" else CONFIG_APP_LOWER
 
 SETTINGS_TEMPLATE = f"""# Social Downloader settings - Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
 # Edit any value, save, and run sd. Blank = default. Delete this file to reset everything.
@@ -47,7 +52,9 @@ SETTINGS_TEMPLATE = f"""# Social Downloader settings - Developed by Blessed Tana
 
 # Data folder for urls.txt, cookies.txt, archive.txt, clean.txt, failed.txt
 SOCIAL_DL_HOME=
-# Downloads folder (videos are saved in <folder>/<site>/)
+# Download root mode: default (<user>/Videos/<app name>) or current (folder where sd is run)
+{OUT_MODE_ENV}={OUT_MODE_DEFAULT}
+# Custom downloads folder (blank = built-in default above; -o / --out overrides for one run)
 SOCIAL_DL_DOWNLOADS=
 # Exact cookies.txt path (blank = local cookies, then protected default cookies.txt, then browser)
 {COOKIES_ENV}=
@@ -69,6 +76,8 @@ SOCIAL_DL_DOWNLOADS=
 {SITE_ENV}=
 # File for --list results (blank = listed.txt in the data folder)
 {LIST_FILE_ENV}=
+# Exact urls.txt path (blank = local urls.txt, else <data folder>/urls.txt; set a fixed path to ignore current folder)
+{URLS_ENV}=
 """
 
 COOKIE_TEMPLATE = (
@@ -554,12 +563,35 @@ def ask(prompt: str) -> str:
 def settings_file_path(create: bool = True) -> Path:
     """Single easy-to-edit settings.txt next to the protected default cookies.txt."""
     path = config_dir() / SETTINGS_FILE
-    if create and not path.exists():
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(SETTINGS_TEMPLATE, encoding="utf-8")
-        except OSError:
-            pass
+    try:
+        if not path.exists():
+            if create:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(SETTINGS_TEMPLATE, encoding="utf-8")
+            return path
+        if create:
+            # Add newly introduced keys to an older settings.txt without touching saved values
+            existing = path.read_text(encoding="utf-8", errors="ignore")
+            keys = {
+                ln.split("=", 1)[0].strip()
+                for ln in existing.splitlines()
+                if "=" in ln and not ln.strip().startswith("#")
+            }
+            tpl = SETTINGS_TEMPLATE.splitlines()
+            additions = []
+            for idx, ln in enumerate(tpl):
+                if not ln.strip() or ln.strip().startswith("#") or "=" not in ln:
+                    continue
+                key = ln.split("=", 1)[0].strip()
+                if key not in keys:
+                    if idx and tpl[idx - 1].strip().startswith("#"):
+                        additions.append(tpl[idx - 1])
+                    additions.append(ln)
+            if additions:
+                with path.open("a", encoding="utf-8") as f:
+                    f.write("\n" + "\n".join(additions) + "\n")
+    except OSError:
+        pass
     return path
 
 
@@ -791,9 +823,32 @@ def resolve_base(args, cwd: Path, env_home: str) -> Path:
     return cwd
 
 
-def resolve_out_root(args, base: Path) -> Path:
-    custom = args.out or os.environ.get("SOCIAL_DL_DOWNLOADS")
-    return Path(custom).expanduser().resolve() if custom else base / OUTPUT_DIR
+def default_downloads_root() -> Path:
+    """Built-in default download root: <user>/Videos/<app name>."""
+    return Path.home() / "Videos" / APP_DOWNLOADS_DIR
+
+
+def resolve_out_root(args, base: Path, cwd: Path | None = None) -> Path:
+    """Download root; per-site subfolders are always added under it."""
+    if args.out:
+        return Path(args.out).expanduser().resolve()
+    mode = (getattr(args, "out_mode", None) or os.environ.get(OUT_MODE_ENV) or OUT_MODE_DEFAULT).strip().lower()
+    if mode == OUT_MODE_CURRENT:
+        return (cwd or Path.cwd()).resolve()
+    custom = os.environ.get("SOCIAL_DL_DOWNLOADS", "").strip()
+    return Path(custom).expanduser().resolve() if custom else default_downloads_root()
+
+
+def resolve_urls_path(args, base: Path) -> Path:
+    """Exact urls.txt path; SOCIAL_DL_URLS / --urls-file keeps it independent of cwd."""
+    raw = getattr(args, "urls_file", None) or os.environ.get(URLS_ENV, "").strip()
+    return Path(raw).expanduser().resolve() if raw else base / URLS_FILE
+
+
+URLS_TEMPLATE = (
+    "# Paste any supported video / Reel / channel links here (messy format is OK).\n"
+    "# Example: https://www.facebook.com/reel/1234567890/\n"
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -818,6 +873,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  sd --edit-cookies\n"
             "  sd --install-cookies C:\\Downloads\\cookies.txt\n"
             "  sd --show-paths\n"
+            "  sd --urls\n"
             "  sd --settings\n"
             "  sd --quality 1080\n"
             "  sd --min-free 10\n"
@@ -941,7 +997,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "-o", "--out", metavar="PATH",
-        help="Downloads folder (default: SOCIAL_DL_DOWNLOADS or <data folder>/downloads)",
+        help=f"Downloads folder for this run (overrides out mode and saved path; default: {default_downloads_root()})",
+    )
+    parser.add_argument(
+        "--out-mode", choices=(OUT_MODE_DEFAULT, OUT_MODE_CURRENT), metavar="MODE",
+        help=f"Download root for this run: {OUT_MODE_DEFAULT} = <user>/Videos/{APP_DOWNLOADS_DIR}, "
+             f"{OUT_MODE_CURRENT} = current folder (overridden by -o/--out)",
+    )
+    parser.add_argument(
+        "--set-out-mode", choices=(OUT_MODE_DEFAULT, OUT_MODE_CURRENT), metavar="MODE",
+        help="Save default download root mode into settings.txt and exit",
     )
     parser.add_argument(
         "--set-home", metavar="PATH",
@@ -950,6 +1015,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--set-out", metavar="PATH",
         help="Save the default downloads folder into settings.txt and exit",
+    )
+    parser.add_argument(
+        "--urls", "--edit-urls", "--open-urls", action="store_true", dest="edit_urls",
+        help="Open urls.txt in an editor to paste links (creates it if missing) and exit",
+    )
+    parser.add_argument(
+        "--urls-path", action="store_true",
+        help="Print the exact urls.txt path and exit",
+    )
+    parser.add_argument(
+        "--urls-file", metavar="PATH",
+        help="Use this exact urls.txt path for this run (overrides data folder)",
+    )
+    parser.add_argument(
+        "--set-urls", metavar="PATH",
+        help="Save a fixed urls.txt path into settings.txt and exit",
     )
     parser.add_argument(
         "--show-paths", "--paths", action="store_true", dest="show_paths",
@@ -991,6 +1072,8 @@ def main() -> None:
     setters = (
         ("SOCIAL_DL_HOME", args.set_home, lambda s: str(Path(s).expanduser().resolve())),
         ("SOCIAL_DL_DOWNLOADS", args.set_out, lambda s: str(Path(s).expanduser().resolve())),
+        (OUT_MODE_ENV, args.set_out_mode, lambda s: str(s).strip().lower()),
+        (URLS_ENV, args.set_urls, lambda s: str(Path(s).expanduser().resolve())),
         (COOKIES_ENV, args.set_cookies, lambda s: str(Path(s).expanduser().resolve())),
         (QUALITY_ENV, args.set_quality, lambda s: str(parse_quality(s) or "best")),
         (MIN_FREE_ENV, args.set_min_free, lambda v: f"{parse_min_free(v):g}"),
@@ -1004,6 +1087,8 @@ def main() -> None:
         for key, raw, convert in setters:
             if raw is not None and str(raw).strip():
                 save_setting(key, convert(raw), settings)
+        if args.set_out and not args.set_out_mode and os.environ.get(OUT_MODE_ENV, "").strip().lower() == OUT_MODE_CURRENT:
+            save_setting(OUT_MODE_ENV, OUT_MODE_DEFAULT, settings)
         print(f"Saved to: {settings}   (open with: sd --settings)")
         return
 
@@ -1086,7 +1171,28 @@ def main() -> None:
 
     cwd = Path.cwd().resolve()
     BASE = resolve_base(args, cwd, os.environ.get("SOCIAL_DL_HOME", "").strip())
-    out_root = resolve_out_root(args, BASE)
+    out_root = resolve_out_root(args, BASE, cwd)
+    urls_path = resolve_urls_path(args, BASE)
+
+    if args.urls_path:
+        print(urls_path)
+        return
+    if args.edit_urls:
+        print(f"Opening: {urls_path}")
+        try:
+            urls_path.parent.mkdir(parents=True, exist_ok=True)
+            if not urls_path.exists():
+                urls_path.write_text(URLS_TEMPLATE, encoding="utf-8")
+        except OSError as e:
+            print_box(f"Could not create {urls_path}:\n  {e}")
+            return
+        if not open_with_editor(urls_path, args.editor):
+            print_box(
+                f"Could not open an editor automatically.\n"
+                f"  Open this file yourself: {urls_path}\n"
+                '  Or set one: --editor "notepad" / --editor "mousepad" / --editor "nano"'
+            )
+        return
     list_raw = args.list_file or os.environ.get(LIST_FILE_ENV, "").strip()
     list_path = Path(list_raw).expanduser().resolve() if list_raw else BASE / LIST_FILE
     args.limit = args.limit or (int(os.environ[LIMIT_ENV]) if os.environ.get(LIMIT_ENV, "").strip().isdigit() else None)
@@ -1113,6 +1219,8 @@ def main() -> None:
         height = parse_quality(args.quality if args.quality is not None else os.environ.get(QUALITY_ENV))
         print_box(
             f"Data folder:       {BASE}\n"
+            f"Download root mode:  {(args.out_mode or os.environ.get(OUT_MODE_ENV) or OUT_MODE_DEFAULT).strip().lower()}"
+            f"{'  (--out overrides)' if args.out else ''}\n"
             f"Downloads folder:  {out_root}{os.sep}<site>{os.sep}\n"
             f"Free space:        {fmt_size(free) if free is not None else 'unknown'}"
             f"  (warn below {threshold:g} GiB; 0 = off)\n"
@@ -1120,7 +1228,7 @@ def main() -> None:
             f"Default cookies:   {DEFAULT_COOKIE_FILE}\n"
             f"Settings file:     {settings}\n"
             f"Active cookies:    {summary}\n"
-            f"URLs file:         {BASE / URLS_FILE}\n"
+            f"URLs file:         {urls_path}\n"
             f"Clean list:        {BASE / 'clean.txt'}\n"
             f"Listed links:      {list_path}\n"
             f"Failed list:       {BASE / 'failed.txt'}\n"
@@ -1155,24 +1263,22 @@ def main() -> None:
             urls = clean_urls(joined)
             label = "command line"
     else:
-        urls_path = BASE / URLS_FILE
-        label = URLS_FILE
+        label = urls_path.name
         if not urls_path.exists():
-            safe_write(
-                urls_path,
-                "# Paste any supported video / Reel / channel links here (messy format is OK).\n"
-                "# Example: https://www.facebook.com/reel/1234567890/\n",
+            safe_write(urls_path, URLS_TEMPLATE)
+            print_box(
+                f"Created {urls_path}. Paste links into it and run: sd\n"
+                f"  Or open it directly: sd --urls"
             )
-            print_box(f"Created {URLS_FILE}. Paste links into it and run: sd")
             return
         try:
             urls = clean_urls(urls_path.read_text(encoding="utf-8", errors="ignore"))
         except OSError:
-            print_box(f"Could not read {URLS_FILE}. Check the drive and run again.")
+            print_box(f"Could not read {urls_path}. Check the drive and run again.")
             return
 
     if not urls:
-        print_box("No valid URLs found.\n  Paste links into urls.txt or pass them after: sd")
+        print_box(f"No valid URLs found.\n  Paste links into {urls_path} (sd --urls) or pass them after: sd")
         return
 
     browser = (args.browser or os.environ.get(BROWSER_ENV) or COOKIES_FROM_BROWSER).strip()
