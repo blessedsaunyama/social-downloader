@@ -40,6 +40,8 @@ Uninstalling removes `sd` / `social-dl` only. Your links, cookies and downloaded
 reg delete "HKCU\Environment" /v SOCIAL_DL_HOME /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_DOWNLOADS /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_COOKIES /f
+reg delete "HKCU\Environment" /v SOCIAL_DL_QUALITY /f
+reg delete "HKCU\Environment" /v SOCIAL_DL_MIN_FREE_GIB /f
 ```
 
 On macOS/Linux, delete the `export SOCIAL_DL_*` lines from `~/.bashrc` or `~/.zshrc`.
@@ -168,6 +170,10 @@ Flags start with `-` or `--` and can appear **before, between, or after** links.
 | `--version` | — | Print version, author and website and exit | `sd --version` |
 | `-l`, `--limit N` | unlimited | Max items per channel/playlist (`--playlist-end N`) | `sd -l 20 https://www.youtube.com/@Channel/videos` |
 | `--after YYYYMMDD` | none | Only items uploaded on/after that date (`--dateafter`) | `sd --after 20260101 https://www.youtube.com/@Channel/videos` |
+| `-q`, `--quality HEIGHT` | `720` (or `SOCIAL_DL_QUALITY`) | Max video height in pixels; picks the highest available **≤ HEIGHT** (so if 720p isn't available, picks the highest lower quality); `best` / `0` = no cap | `sd -q 1080` · `sd --quality best` |
+| `--set-quality HEIGHT` | — | Permanently save the default max video height (`SOCIAL_DL_QUALITY`) and exit | `sd --set-quality 480` |
+| `--min-free GIB` | `5` (or `SOCIAL_DL_MIN_FREE_GIB`) | Free-space warning threshold; when below it, asks for a new output folder / pause / continue / quit; `0` disables | `sd --min-free 10` · `sd --min-free 0` |
+| `--set-min-free GIB` | — | Permanently save the low-space threshold (`SOCIAL_DL_MIN_FREE_GIB`) and exit | `sd --set-min-free 2.5` |
 | `--audio` | off | Extract audio only as MP3 (`-x --audio-format mp3`) | `sd --audio https://www.youtube.com/watch?v=ID` |
 | `--list` | off | List channel items (`title \| id \| url`), print them and **append** to `listed.txt`; downloads nothing and uses no cookies | `sd --list https://www.youtube.com/@Channel/videos` |
 | `--list-file PATH` | `<data folder>/listed.txt` | Change where `--list` appends its results | `sd --list --list-file channels.txt <channel URL>` |
@@ -216,9 +222,27 @@ sd --after 20260101 https://www.tiktok.com/@creator
 # Audio only (MP3)
 sd --audio https://www.youtube.com/watch?v=VIDEO_ID
 
+# Video quality: 720p max by default, or any height (highest available <= HEIGHT)
+sd -q 720                 # default: best 720p or lower
+sd --quality 1080         # up to 1080p
+sd --quality 480          # smaller files, up to 480p
+sd --quality best         # no cap, highest available
+sd --set-quality 720      # save as permanent default
+
+# Low-space threshold (5 GiB by default) and one-off overrides
+sd --min-free 10          # warn when under 10 GiB free
+sd --min-free 0           # disable low-space prompts
+sd --set-min-free 2.5     # save as permanent default
+
 # Force a subfolder name instead of the auto-detected site name
 sd -s sermons https://youtube.com/@SomeChannel/videos
 ```
+
+### Video quality (720p default, adjustable)
+
+By default, `sd` downloads the best format **at or below 720p** (`bv*[height<=720]+ba/b[height<=720]/best[height<=720]/best`), balancing space and sharpness. If 720p isn't offered, yt-dlp automatically picks the **highest quality below 720p** available for that video — never something larger than 720 unless you ask for it.
+
+Change it per run with `-q HEIGHT` / `--quality HEIGHT` (any pixel height, e.g. `360`, `480`, `720`, `1080`, `1440`, `2160`), or permanently with `sd --set-quality HEIGHT` (sets `SOCIAL_DL_QUALITY`). Use `--quality best` (or `0`) to let yt-dlp pick the highest available with no cap. `--audio` ignores the height cap because it extracts MP3 only, and `--list` doesn't use it. The banner prints the active `Quality:` setting, and the skip/verification check uses the same quality so 720p files aren't misread as incomplete.
 
 ### Folder commands
 
@@ -238,6 +262,33 @@ sd --home D:\reels-data --out "G:\My Drive\Downloads" https://www.facebook.com/r
 sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
 sd --set-out  "C:\Users\sauny\Videos\social_dl"
 ```
+
+### Low disk space — switch drive, pause, or continue
+
+By default, if the downloads drive has **less than 5 GiB free** (checked before the run, before each item, and when a download fails), `sd` stops and asks:
+
+```text
+================================================================
+Low disk space on the downloads drive!
+  Current folder: C:\Users\sauny\Videos\social_dl
+  Free space:     1.2 GB (warning below 5 GiB)
+
+Paste a new downloads folder path for the remaining items (e.g. G:\Videos),
+type 'p' to pause, press Enter to continue anyway, or 'q' to quit.
+================================================================
+  [new folder / p = pause / Enter = continue anyway / q = quit]
+```
+
+| You type | What happens |
+|---|---|
+| A folder path (e.g. `G:\Videos` or `"G:\My Drive\Downloads"`) | Creates the folder if needed, checks free space, and **sends the next item and all remaining items** there (`<folder>/<site>/`). If the failure came from a download, that item is retried in the new folder. It then asks `Save as the permanent downloads folder? [y/N]` so future runs use it too. |
+| `p` (pause) | Pauses so you can free space or plug in another drive. Then press **Enter** to resume on the current drive, **paste a new path** to redirect the remaining items, or **`q`** to quit. |
+| `Enter` | Continues on the current drive and stops repeating the low-space prompt for this run. |
+| `q` | Quits cleanly; already-downloaded files stay, and `failed.txt` records any failed URLs. |
+
+You can also **type a new folder path between items** at any time in an interactive terminal — before the next download starts, `sd` reads it and redirects the remaining items there (or `p` to pause, `q` to quit). This works even if space isn't low yet.
+
+Change the threshold with `--min-free GIB` (decimals allowed, e.g. `2.5`, `10`), save permanently with `sd --set-min-free GIB` (sets `SOCIAL_DL_MIN_FREE_GIB`), or turn the check off with `--min-free 0`. `sd --show-paths` shows current free space, the threshold and the active quality.
 
 ### Cookie commands
 
@@ -544,9 +595,13 @@ These constants at the top of `cli.py` are the built-in defaults; you can edit t
 | `CONFIG_APP` / `CONFIG_APP_LOWER` | `Social Downloader` / `social-downloader` | Protected config folder names |
 | `COOKIES_ENV` | `SOCIAL_DL_COOKIES` | Env var set by `--set-cookies` |
 | `EDITOR_ENV` | `SOCIAL_DL_EDITOR` | Env var for `--edit-cookies` editor |
+| `MIN_FREE_ENV` | `SOCIAL_DL_MIN_FREE_GIB` | Env var set by `--set-min-free` |
+| `MIN_FREE_GIB` | `5.0` | Low-space warning threshold in GiB |
+| `QUALITY_ENV` | `SOCIAL_DL_QUALITY` | Env var set by `--set-quality` |
+| `DEFAULT_QUALITY` | `720` | Default max video height in pixels (`0` = best available) |
 | `OUTPUT_TEMPLATE` | `%(id)s_%(uploader).40s_%(title).70s.%(ext)s` | Filename template (ID first for offline skip) |
 
-Environment variables: `SOCIAL_DL_HOME`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`.
+Environment variables: `SOCIAL_DL_HOME`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`, `SOCIAL_DL_MIN_FREE_GIB`, `SOCIAL_DL_QUALITY`.
 
 ---
 
@@ -559,8 +614,11 @@ Environment variables: `SOCIAL_DL_HOME`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_COOKI
 | Local vs default cookies? | Local `cookies.txt` / `cookies/<site>.txt` in the data folder wins over the protected default. Pass `--cookies PATH` to force an exact file. Run `sd --show-paths` to see what's active. |
 | Does `sd --list` need cookies? | No. `--list` uses **no cookies**, so public channels list fine; private or login-only channels may list empty. Results are appended to `listed.txt` (or `--list-file PATH`) as `title \| id \| url`, and `sd listed.txt` downloads them. For private channels, use `sd <channel URL>` with cookies instead. |
 | Can I paste a Facebook `/reels/` page link like a YouTube channel? | No. `yt-dlp` handles single Facebook Reel/video links, but has no extractor for a page's Reels, Videos or Posts tab — `sd` shows a hint instead of an error. Open the tab, scroll, run `sd --collector` (or paste `collect.js` in the console), then paste the copied links into `urls.txt` and run `sd`. |
-| Does this work on macOS and Linux too? | Yes, same package and `pip install` command. Folder paths use `/` instead of `\`, `--set-home` / `--set-out` / `--set-cookies` write to `~/.bashrc` or `~/.zshrc`, and `-b` accepts the browsers installed there (`chrome`, `firefox`, `safari`, ...). On Linux, browser cookies may need `python3-keyring` and `python3-pycryptodome`. |
+| Does this work on macOS and Linux too? | Yes, same package and `pip install` command. Folder paths use `/` instead of `\`, `--set-home` / `--set-out` / `--set-cookies` / `--set-quality` / `--set-min-free` write to `~/.bashrc` or `~/.zshrc`, and `-b` accepts the browsers installed there (`chrome`, `firefox`, `safari`, ...). On Linux, browser cookies may need `python3-keyring` and `python3-pycryptodome`. |
 | `urls.txt`, `cookies.txt`, or `downloads/` is missing | No setup needed: `urls.txt` is auto-created with instructions; cookies are optional — `sd` falls back to the protected default, browser cookies (`-b chrome`), or anonymous access; downloads, `clean.txt`, `archive.txt`, and `failed.txt` are auto-created when needed. Only a missing `--home` / input file triggers the disconnected-path prompt (`Enter` retry, `w` wait, `q` quit). |
+| Low disk space / "No space left on device" | `sd` prompts automatically below 5 GiB free: paste a new folder path on another drive for the remaining items, `p` to pause, Enter to continue anyway, or `q` to quit. Adjust with `--min-free GIB`, save with `--set-min-free GIB`, or disable with `--min-free 0`. Lower the quality with `-q 480` to save space. |
+| Videos are bigger than I want / quality is too low | Default is 720p max (`-q 720`), picking the highest available ≤ 720p. Use `-q 480` or `-q 360` for smaller files, `-q 1080` / `-q 2160` for higher, `--quality best` for no cap, or `sd --set-quality HEIGHT` to save it. |
+| Can I change the output drive while `sd` is running? | Yes. Type a new folder path between downloads to redirect all remaining items there (and optionally make it permanent), or type `p` to pause first. It also prompts automatically when free space drops below the threshold. |
 | Login / private-content errors | Re-export cookies and run `sd --install-cookies PATH`, or use `-b chrome`/`-b edge` with the browser closed |
 | `Chrome cookie DB` locked error | Close Chrome/Edge fully, or use a `cookies.txt` file |
 | 403 / rate-limited on Instagram or X | Cookies required; also slow down with fewer links per run |

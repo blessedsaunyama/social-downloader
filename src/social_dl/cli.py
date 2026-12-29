@@ -28,6 +28,10 @@ CONFIG_APP = "Social Downloader"
 CONFIG_APP_LOWER = "social-downloader"
 COOKIES_ENV = "SOCIAL_DL_COOKIES"
 EDITOR_ENV = "SOCIAL_DL_EDITOR"
+MIN_FREE_ENV = "SOCIAL_DL_MIN_FREE_GIB"
+MIN_FREE_GIB = 5.0
+QUALITY_ENV = "SOCIAL_DL_QUALITY"
+DEFAULT_QUALITY = 720
 
 COOKIE_TEMPLATE = (
     "# Netscape HTTP Cookie File\n"
@@ -446,14 +450,14 @@ def existing_for_id(site_dir: Path, rid: str | None) -> list[Path]:
         return []
 
 
-def probe_metadata(url: str, ytdlp: list[str], cookie_args: list[str], audio: bool) -> dict | None:
+def probe_metadata(url: str, ytdlp: list[str], cookie_args: list[str], audio: bool, height: int = DEFAULT_QUALITY) -> dict | None:
     """Get expected extension and size from yt-dlp without downloading."""
     cmd = ytdlp + [
         "--simulate",
         "--no-playlist",
         "--no-warnings",
         "--print", "%(id)s\t%(ext)s\t%(filesize|filesize_approx)s",
-    ] + cookie_args + [url]
+    ] + quality_args(height, audio, False) + cookie_args + [url]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
         lines = [line for line in r.stdout.strip().splitlines() if "\t" in line]
@@ -482,9 +486,9 @@ def has_local_data(folder: Path) -> bool:
         return False
 
 
-def persist_env_var(name: str, path: Path) -> None:
-    """Save a default folder permanently for the current user."""
-    value = str(path)
+def persist_env_var(name: str, value: Path | str) -> None:
+    """Save a default setting permanently for the current user."""
+    value = str(value)
     if os.name == "nt":
         res = subprocess.run(["setx", name, value], capture_output=True, text=True)
         if res.returncode != 0:
@@ -507,6 +511,126 @@ def ask(prompt: str) -> str:
         return input(prompt).strip()
     except (EOFError, KeyboardInterrupt):
         return ""
+
+
+def parse_min_free(raw) -> float:
+    """Low-space threshold in GiB; 0 disables the check."""
+    try:
+        return max(0.0, float(str(raw).strip()))
+    except (TypeError, ValueError):
+        return MIN_FREE_GIB
+
+
+def min_free_bytes(args) -> int:
+    raw = args.min_free
+    if raw is None:
+        raw = os.environ.get(MIN_FREE_ENV)
+    return int(parse_min_free(raw) * 1024 ** 3)
+
+
+def parse_quality(raw) -> int:
+    """Max video height in pixels; 0 means best available (no cap)."""
+    text = str(DEFAULT_QUALITY if raw is None else raw).strip().lower()
+    if text in ("", "best", "max", "any", "none", "0"):
+        return 0
+    m = re.search(r"(\d+)", text)
+    return int(m.group(1)) if m else DEFAULT_QUALITY
+
+
+def quality_args(height: int, audio: bool, listing: bool) -> list[str]:
+    """Pick the best format at or below height (highest below it if unavailable)."""
+    if listing or audio or height <= 0:
+        return []
+    # yt-dlp height filter is an upper bound, so if 720p is missing it picks
+    # the highest available below 720p; /best is a last-resort fallback.
+    return ["-f", f"bv*[height<={height}]+ba/b[height<={height}]/best[height<={height}]/best"]
+
+
+def nearest_existing(path: Path) -> Path:
+    """Walk up to the closest existing directory on the same drive."""
+    current = path
+    while not current.exists():
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    return current
+
+
+def free_space(path: Path) -> int | None:
+    """Free bytes on the drive holding path."""
+    try:
+        return shutil.disk_usage(nearest_existing(path)).free
+    except OSError:
+        return None
+
+
+def apply_output_path(raw: str, min_bytes: int) -> Path | None:
+    """Validate a typed folder path, create it and optionally save it as default."""
+    new_root = Path(raw.strip().strip('"').strip("'")).expanduser().resolve()
+    if not wait_for_path(new_root, "New downloads folder", create=True):
+        return None
+    new_free = free_space(new_root)
+    if min_bytes and new_free is not None and new_free < min_bytes:
+        print(f"  ! That drive also has little space ({fmt_size(new_free)}). Pick another path.")
+        return None
+    print(f"  Output folder for the remaining items: {new_root}{os.sep}<site>{os.sep}")
+    if ask("  Save as the permanent downloads folder? [y/N]: ").lower() in ("y", "yes"):
+        persist_env_var("SOCIAL_DL_DOWNLOADS", new_root)
+    return new_root
+
+
+def choose_output_folder(out_root: Path, min_bytes: int) -> Path | None:
+    """Low-space prompt: switch output folder, pause, continue anyway, or quit."""
+    free = free_space(out_root)
+    print_box(
+        "Low disk space on the downloads drive!\n"
+        f"  Current folder: {out_root}\n"
+        f"  Free space:     {fmt_size(free) if free is not None else 'unknown'} "
+        f"(warning below {min_bytes / 1024 ** 3:g} GiB)\n\n"
+        "Paste a new downloads folder path for the remaining items (e.g. G:\\Videos),\n"
+        "type 'p' to pause, press Enter to continue anyway, or 'q' to quit."
+    )
+    while True:
+        raw = ask("  [new folder / p = pause / Enter = continue anyway / q = quit] ")
+        low = raw.lower()
+        if low in ("q", "quit"):
+            return None
+        if low in ("p", "pause"):
+            print_box(
+                "Paused. Free up space or plug in another drive.\n"
+                "  Press Enter to resume, paste a new folder path for the remaining items,\n"
+                "  or type 'q' to quit."
+            )
+            resume = ask("  [Enter = resume / new folder / q = quit] ")
+            if resume.lower() in ("q", "quit"):
+                return None
+            if not resume:
+                print("  Resuming on the current drive.")
+                return out_root
+            raw = resume
+        elif not raw:
+            print("  Continuing on the current drive.")
+            return out_root
+        new_root = apply_output_path(raw, min_bytes)
+        if new_root is not None:
+            return new_root
+
+
+def pending_console_line() -> str | None:
+    """Read a command typed between downloads without blocking (TTY only)."""
+    if not sys.stdin.isatty():
+        return None
+    try:
+        if os.name == "nt":
+            import msvcrt
+            ready = msvcrt.kbhit()
+        else:
+            import select
+            ready = bool(select.select([sys.stdin], [], [], 0)[0])
+        return ask("  > ") if ready else None
+    except Exception:
+        return None
 
 
 def open_with_editor(path: Path, editor: str | None = None) -> bool:
@@ -596,6 +720,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  sd --edit-cookies\n"
             "  sd --install-cookies C:\\Downloads\\cookies.txt\n"
             "  sd --show-paths\n"
+            "  sd --quality 1080\n"
+            "  sd --min-free 10\n"
             "  sd --set-home C:\\path\\to\\reels-data\n"
             "  sd --set-out D:\\Videos\n"
         ),
@@ -611,6 +737,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--after", metavar="YYYYMMDD",
         help="Only items uploaded on/after this date (e.g. --after 20260101)",
+    )
+    parser.add_argument(
+        "-q", "--quality", metavar="HEIGHT",
+        help=f"Max video height in pixels (default: {DEFAULT_QUALITY}; picks highest available <= HEIGHT; 'best' for no cap)",
+    )
+    parser.add_argument(
+        "--set-quality", metavar="HEIGHT",
+        help=f"Permanently save the default max video height (sets {QUALITY_ENV}) and exit",
+    )
+    parser.add_argument(
+        "--min-free", type=float, metavar="GIB",
+        help=f"Warn and offer a new output drive below this free space (default: {MIN_FREE_GIB:g} GiB; 0 disables; env: {MIN_FREE_ENV})",
+    )
+    parser.add_argument(
+        "--set-min-free", type=float, metavar="GIB",
+        help=f"Permanently save the low-space threshold (sets {MIN_FREE_ENV}) and exit",
     )
     parser.add_argument(
         "-b", "--browser", metavar="NAME",
@@ -707,7 +849,7 @@ def main() -> None:
     if args.collector:
         print((Path(__file__).resolve().parent / "collect.js").read_text(encoding="utf-8"))
         return
-    if args.set_home or args.set_out or args.set_cookies:
+    if args.set_home or args.set_out or args.set_cookies or args.set_quality is not None or args.set_min_free is not None:
         for name, raw in (
             ("SOCIAL_DL_HOME", args.set_home),
             ("SOCIAL_DL_DOWNLOADS", args.set_out),
@@ -715,6 +857,10 @@ def main() -> None:
         ):
             if raw:
                 persist_env_var(name, Path(raw).expanduser().resolve())
+        if args.set_quality is not None:
+            persist_env_var(QUALITY_ENV, parse_quality(args.set_quality) or "best")
+        if args.set_min_free is not None:
+            persist_env_var(MIN_FREE_ENV, f"{parse_min_free(args.set_min_free):g}")
         return
 
     DEFAULT_COOKIE_FILE = default_cookies_path()
@@ -782,9 +928,15 @@ def main() -> None:
 
     if args.show_paths:
         summary, _ = cookie_source_summary(explicit_cookies)
+        threshold = parse_min_free(args.min_free if args.min_free is not None else os.environ.get(MIN_FREE_ENV))
+        free = free_space(out_root)
+        height = parse_quality(args.quality if args.quality is not None else os.environ.get(QUALITY_ENV))
         print_box(
             f"Data folder:       {BASE}\n"
             f"Downloads folder:  {out_root}{os.sep}<site>{os.sep}\n"
+            f"Free space:        {fmt_size(free) if free is not None else 'unknown'}"
+            f"  (warn below {threshold:g} GiB; 0 = off)\n"
+            f"Video quality:     {f'{height}p max' if height else 'best available'}\n"
             f"Default cookies:   {DEFAULT_COOKIE_FILE}\n"
             f"Active cookies:    {summary}\n"
             f"URLs file:         {BASE / URLS_FILE}\n"
@@ -850,6 +1002,28 @@ def main() -> None:
 
     if not args.list and not wait_for_path(out_root, "Downloads folder", create=True):
         return
+
+    min_bytes = min_free_bytes(args)
+    height = parse_quality(args.quality if args.quality is not None else os.environ.get(QUALITY_ENV))
+    space_waived = False
+
+    def prompt_space() -> tuple[Path | None, bool]:
+        """Return (folder or None to quit, whether the user waived space checks)."""
+        choice = choose_output_folder(out_root, min_bytes)
+        if choice is None:
+            return None, False
+        return choice, choice == out_root
+
+    if not args.list and min_bytes > 0:
+        free = free_space(out_root)
+        if free is not None and free < min_bytes:
+            new_root, waived = prompt_space()
+            if new_root is None:
+                print("Stopped.")
+                return
+            out_root = new_root
+            space_waived = waived
+
     cleaned_path = BASE / "clean.txt"
     safe_write(cleaned_path, "\n".join(urls) + "\n")
 
@@ -860,6 +1034,9 @@ def main() -> None:
         f"  Data: {BASE}    Clean list: {cleaned_path.name}\n"
         f"  Downloads: {out_root}{os.sep}<site>{os.sep}"
     )
+    print(f"Quality: {f'{height}p max (picks highest available <= {height}p)' if height else 'best available'}"
+          f"    Free space: {fmt_size(free_space(out_root)) if free_space(out_root) is not None else 'unknown'}"
+          f" (warn below {parse_min_free(args.min_free if args.min_free is not None else os.environ.get(MIN_FREE_ENV)):g} GiB)")
     if args.no_cookies:
         print("Cookies: disabled (--no-cookies)")
     elif args.list:
@@ -886,6 +1063,27 @@ def main() -> None:
         print(f"{progress_bar(done_before, total)}  {pct:3d}%  |  OK {ok}  SKIP {skipped}  FAIL {failed}")
         print(f"==> [{i}/{total}] {url}")
 
+        typed = pending_console_line()
+        if typed:
+            low = typed.lower()
+            if low in ("q", "quit"):
+                print("Stopped by user.")
+                break
+            if low in ("p", "pause"):
+                new_root, waived = prompt_space()
+                if new_root is None:
+                    break
+                if new_root != out_root:
+                    out_root = new_root
+                    print(f"  Switched output folder for the remaining items: {out_root}\n")
+                space_waived = waived
+            elif not typed.startswith("http"):
+                new_root = apply_output_path(typed, min_bytes)
+                if new_root is not None:
+                    out_root = new_root
+                    space_waived = False
+                    print(f"  Switched output folder for the remaining items: {out_root}\n")
+
         if is_fb_tab(url):
             skipped += 1
             i += 1
@@ -902,10 +1100,22 @@ def main() -> None:
         online = is_online()
         cookie_args = [] if args.list else cookie_args_for(url, browser, not args.no_cookies, explicit_cookies)
 
+        if not args.list and min_bytes > 0 and not space_waived:
+            free = free_space(out_root)
+            if free is not None and free < min_bytes:
+                new_root, waived = prompt_space()
+                if new_root is None:
+                    break
+                if new_root != out_root:
+                    out_root = new_root
+                    site_dir = out_root / site
+                    print(f"  Switched output folder for the remaining items: {out_root}\n")
+                space_waived = waived
+
         # Check by ID first, then verify size and extension against yt-dlp metadata
         existing = existing_for_id(site_dir, rid) if not args.list else []
         if existing:
-            meta = probe_metadata(url, ytdlp, cookie_args, args.audio) if online else None
+            meta = probe_metadata(url, ytdlp, cookie_args, args.audio, height) if online else None
             expected_ext = ("." + meta["ext"].lstrip(".")) if meta and meta["ext"] else None
             expected_size = meta["size"] if meta else 0
             good = []
@@ -944,7 +1154,7 @@ def main() -> None:
             "-o", str(site_dir / OUTPUT_TEMPLATE),
             "--continue",
             "--no-overwrites",
-        ]
+        ] + quality_args(height, args.audio, args.list)
         if not args.list and rid is None:
             cmd += ["--download-archive", str(BASE / "archive.txt")]
         if sys.platform == "win32":
@@ -988,6 +1198,18 @@ def main() -> None:
         i += 1
 
         if result.returncode != 0:
+            if not args.list and min_bytes > 0 and not space_waived:
+                free = free_space(out_root)
+                if free is not None and free < min_bytes:
+                    new_root, waived = prompt_space()
+                    if new_root is None:
+                        break
+                    if new_root != out_root:
+                        out_root = new_root
+                        i -= 1  # retry this URL in the new output folder
+                        print("  Retrying this URL in the new folder...\n")
+                        continue
+                    space_waived = waived
             failed += 1
             failed_urls.append(url)
             if args.list and result.stderr.strip():
