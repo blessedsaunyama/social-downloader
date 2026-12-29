@@ -32,6 +32,44 @@ MIN_FREE_ENV = "SOCIAL_DL_MIN_FREE_GIB"
 MIN_FREE_GIB = 5.0
 QUALITY_ENV = "SOCIAL_DL_QUALITY"
 DEFAULT_QUALITY = 720
+SETTINGS_FILE = "settings.txt"
+LIMIT_ENV = "SOCIAL_DL_LIMIT"
+AFTER_ENV = "SOCIAL_DL_AFTER"
+BROWSER_ENV = "SOCIAL_DL_BROWSER"
+AUDIO_ENV = "SOCIAL_DL_AUDIO"
+SITE_ENV = "SOCIAL_DL_SITE"
+LIST_FILE_ENV = "SOCIAL_DL_LIST_FILE"
+
+SETTINGS_TEMPLATE = f"""# Social Downloader settings - Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
+# Edit any value, save, and run sd. Blank = default. Delete this file to reset everything.
+# Open in editor: sd --settings   |   Show path: sd --settings-path   |   Print: sd --show-settings
+# Individual commands (--set-quality, --set-out, ...) also save into this same file.
+
+# Data folder for urls.txt, cookies.txt, archive.txt, clean.txt, failed.txt
+SOCIAL_DL_HOME=
+# Downloads folder (videos are saved in <folder>/<site>/)
+SOCIAL_DL_DOWNLOADS=
+# Exact cookies.txt path (blank = local cookies, then protected default cookies.txt, then browser)
+{COOKIES_ENV}=
+# Editor used by --edit-cookies and --settings (e.g. notepad, mousepad, kate, nano)
+{EDITOR_ENV}=
+# Max video height in pixels (default: {DEFAULT_QUALITY}; 'best' for no cap)
+{QUALITY_ENV}={DEFAULT_QUALITY}
+# Low disk space warning threshold in GiB (default: {MIN_FREE_GIB:g}; 0 disables)
+{MIN_FREE_ENV}={MIN_FREE_GIB:g}
+# Max items per channel/playlist (blank = unlimited)
+{LIMIT_ENV}=
+# Only items uploaded on/after YYYYMMDD (blank = all dates)
+{AFTER_ENV}=
+# Browser for cookies fallback (default: {COOKIES_FROM_BROWSER}; 'none' disables)
+{BROWSER_ENV}={COOKIES_FROM_BROWSER}
+# Audio only as MP3 (true / false)
+{AUDIO_ENV}=false
+# Force output subfolder name (blank = auto-detect from URL)
+{SITE_ENV}=
+# File for --list results (blank = listed.txt in the data folder)
+{LIST_FILE_ENV}=
+"""
 
 COOKIE_TEMPLATE = (
     "# Netscape HTTP Cookie File\n"
@@ -513,6 +551,66 @@ def ask(prompt: str) -> str:
         return ""
 
 
+def settings_file_path(create: bool = True) -> Path:
+    """Single easy-to-edit settings.txt next to the protected default cookies.txt."""
+    path = config_dir() / SETTINGS_FILE
+    if create and not path.exists():
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(SETTINGS_TEMPLATE, encoding="utf-8")
+        except OSError:
+            pass
+    return path
+
+
+def load_settings(path: Path) -> dict[str, str]:
+    """Parse KEY=VALUE lines from settings.txt."""
+    result: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            result[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return result
+
+
+def save_setting(key: str, value, path: Path | None = None) -> None:
+    """Write one key into settings.txt, preserving comments and other lines."""
+    path = path or settings_file_path()
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines() if path.exists() else []
+    except OSError:
+        lines = []
+    prefix = key + "="
+    for idx, line in enumerate(lines):
+        if line.strip().startswith(prefix):
+            lines[idx] = f"{prefix}{value}"
+            break
+    else:
+        lines.append(f"{prefix}{value}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.environ[key] = str(value)
+    except OSError as e:
+        print_box(f"Could not save {key} to {path}:\n  {e}")
+
+
+def apply_settings(path: Path) -> None:
+    """Apply non-blank settings.txt values over inherited environment defaults."""
+    for key, value in load_settings(path).items():
+        if value:
+            os.environ[key] = value
+
+
+def env_flag(key: str) -> bool:
+    return os.environ.get(key, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def parse_min_free(raw) -> float:
     """Low-space threshold in GiB; 0 disables the check."""
     try:
@@ -576,7 +674,7 @@ def apply_output_path(raw: str, min_bytes: int) -> Path | None:
         return None
     print(f"  Output folder for the remaining items: {new_root}{os.sep}<site>{os.sep}")
     if ask("  Save as the permanent downloads folder? [y/N]: ").lower() in ("y", "yes"):
-        persist_env_var("SOCIAL_DL_DOWNLOADS", new_root)
+        save_setting("SOCIAL_DL_DOWNLOADS", str(new_root))
     return new_root
 
 
@@ -720,6 +818,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  sd --edit-cookies\n"
             "  sd --install-cookies C:\\Downloads\\cookies.txt\n"
             "  sd --show-paths\n"
+            "  sd --settings\n"
             "  sd --quality 1080\n"
             "  sd --min-free 10\n"
             "  sd --set-home C:\\path\\to\\reels-data\n"
@@ -739,12 +838,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="Only items uploaded on/after this date (e.g. --after 20260101)",
     )
     parser.add_argument(
+        "--settings", "--edit-settings", "--open-settings", action="store_true", dest="settings",
+        help=f"Open {SETTINGS_FILE} in an editor (Notepad / mousepad / kate / TextEdit) and exit",
+    )
+    parser.add_argument(
+        "--settings-path", action="store_true",
+        help=f"Print the {SETTINGS_FILE} path and exit",
+    )
+    parser.add_argument(
+        "--show-settings", action="store_true",
+        help=f"Print the contents of {SETTINGS_FILE} and exit",
+    )
+    parser.add_argument(
+        "--reset-settings", action="store_true",
+        help=f"Restore the default {SETTINGS_FILE} (use --yes to skip confirmation)",
+    )
+    parser.add_argument(
         "-q", "--quality", metavar="HEIGHT",
         help=f"Max video height in pixels (default: {DEFAULT_QUALITY}; picks highest available <= HEIGHT; 'best' for no cap)",
     )
     parser.add_argument(
         "--set-quality", metavar="HEIGHT",
-        help=f"Permanently save the default max video height (sets {QUALITY_ENV}) and exit",
+        help=f"Save max video height into {SETTINGS_FILE} and exit",
     )
     parser.add_argument(
         "--min-free", type=float, metavar="GIB",
@@ -752,11 +867,31 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--set-min-free", type=float, metavar="GIB",
-        help=f"Permanently save the low-space threshold (sets {MIN_FREE_ENV}) and exit",
+        help=f"Save low-space threshold into {SETTINGS_FILE} and exit",
     )
     parser.add_argument(
         "-b", "--browser", metavar="NAME",
         help=f"Browser for cookies: chrome, edge, firefox, ... or none (default: {COOKIES_FROM_BROWSER})",
+    )
+    parser.add_argument(
+        "--set-browser", metavar="NAME",
+        help=f"Save default browser for cookies into {SETTINGS_FILE} and exit",
+    )
+    parser.add_argument(
+        "--set-editor", metavar="CMD",
+        help=f"Save default editor into {SETTINGS_FILE} and exit",
+    )
+    parser.add_argument(
+        "--set-audio", metavar="true|false",
+        help=f"Save audio-only MP3 default into {SETTINGS_FILE} and exit",
+    )
+    parser.add_argument(
+        "--set-limit", type=int, metavar="N",
+        help=f"Save max items per channel/playlist into {SETTINGS_FILE} and exit",
+    )
+    parser.add_argument(
+        "--set-after", metavar="YYYYMMDD",
+        help=f"Save upload-date filter into {SETTINGS_FILE} and exit",
     )
     parser.add_argument(
         "--cookies", "--cookies-file", metavar="PATH", dest="cookies",
@@ -764,7 +899,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--set-cookies", metavar="PATH",
-        help="Permanently save a custom cookies.txt (sets SOCIAL_DL_COOKIES) and exit",
+        help="Save a custom cookies.txt path into settings.txt and exit",
     )
     parser.add_argument(
         "--cookies-path", action="store_true",
@@ -810,11 +945,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--set-home", metavar="PATH",
-        help="Permanently save the default data folder (sets SOCIAL_DL_HOME) and exit",
+        help="Save the default data folder into settings.txt and exit",
     )
     parser.add_argument(
         "--set-out", metavar="PATH",
-        help="Permanently save the default downloads folder (sets SOCIAL_DL_DOWNLOADS) and exit",
+        help="Save the default downloads folder into settings.txt and exit",
     )
     parser.add_argument(
         "--show-paths", "--paths", action="store_true", dest="show_paths",
@@ -846,21 +981,61 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     global BASE, DEFAULT_COOKIE_FILE
     args = build_parser().parse_intermixed_args()
+    settings = settings_file_path()
+    apply_settings(settings)
+
     if args.collector:
         print((Path(__file__).resolve().parent / "collect.js").read_text(encoding="utf-8"))
         return
-    if args.set_home or args.set_out or args.set_cookies or args.set_quality is not None or args.set_min_free is not None:
-        for name, raw in (
-            ("SOCIAL_DL_HOME", args.set_home),
-            ("SOCIAL_DL_DOWNLOADS", args.set_out),
-            (COOKIES_ENV, args.set_cookies),
-        ):
-            if raw:
-                persist_env_var(name, Path(raw).expanduser().resolve())
-        if args.set_quality is not None:
-            persist_env_var(QUALITY_ENV, parse_quality(args.set_quality) or "best")
-        if args.set_min_free is not None:
-            persist_env_var(MIN_FREE_ENV, f"{parse_min_free(args.set_min_free):g}")
+
+    setters = (
+        ("SOCIAL_DL_HOME", args.set_home, lambda s: str(Path(s).expanduser().resolve())),
+        ("SOCIAL_DL_DOWNLOADS", args.set_out, lambda s: str(Path(s).expanduser().resolve())),
+        (COOKIES_ENV, args.set_cookies, lambda s: str(Path(s).expanduser().resolve())),
+        (QUALITY_ENV, args.set_quality, lambda s: str(parse_quality(s) or "best")),
+        (MIN_FREE_ENV, args.set_min_free, lambda v: f"{parse_min_free(v):g}"),
+        (BROWSER_ENV, args.set_browser, lambda s: str(s).strip()),
+        (EDITOR_ENV, args.set_editor, lambda s: str(s).strip()),
+        (AUDIO_ENV, args.set_audio, lambda s: "true" if str(s).strip().lower() in ("1", "true", "yes", "on") else "false"),
+        (LIMIT_ENV, args.set_limit, lambda v: str(v)),
+        (AFTER_ENV, args.set_after, lambda s: str(s).strip()),
+    )
+    if any(raw is not None and str(raw).strip() for _, raw, _ in setters):
+        for key, raw, convert in setters:
+            if raw is not None and str(raw).strip():
+                save_setting(key, convert(raw), settings)
+        print(f"Saved to: {settings}   (open with: sd --settings)")
+        return
+
+    if args.settings_path:
+        print(settings)
+        return
+    if args.show_settings:
+        try:
+            print(settings.read_text(encoding="utf-8", errors="ignore"), end="")
+        except OSError:
+            print_box(f"Could not read {settings}")
+        return
+    if args.settings:
+        print(f"Opening: {settings}")
+        if not open_with_editor(settings, args.editor):
+            print_box(
+                f"Could not open an editor automatically.\n"
+                f"  Open this file yourself: {settings}\n"
+                '  Or set one: --editor "notepad" / --editor "mousepad" / --editor "nano"'
+            )
+        return
+    if args.reset_settings:
+        if not args.yes:
+            ans = ask(f"Reset settings in {settings} to defaults? [y/N]: ")
+            if ans.lower() not in ("y", "yes"):
+                print("Nothing changed.")
+                return
+        try:
+            settings.write_text(SETTINGS_TEMPLATE, encoding="utf-8")
+            print(f"Reset settings: {settings}")
+        except OSError as e:
+            print_box(f"Could not reset settings: {e}")
         return
 
     DEFAULT_COOKIE_FILE = default_cookies_path()
@@ -912,7 +1087,12 @@ def main() -> None:
     cwd = Path.cwd().resolve()
     BASE = resolve_base(args, cwd, os.environ.get("SOCIAL_DL_HOME", "").strip())
     out_root = resolve_out_root(args, BASE)
-    list_path = Path(args.list_file).expanduser().resolve() if args.list_file else BASE / LIST_FILE
+    list_raw = args.list_file or os.environ.get(LIST_FILE_ENV, "").strip()
+    list_path = Path(list_raw).expanduser().resolve() if list_raw else BASE / LIST_FILE
+    args.limit = args.limit or (int(os.environ[LIMIT_ENV]) if os.environ.get(LIMIT_ENV, "").strip().isdigit() else None)
+    args.after = args.after or os.environ.get(AFTER_ENV, "").strip() or None
+    args.site = args.site or os.environ.get(SITE_ENV, "").strip() or None
+    args.audio = args.audio or env_flag(AUDIO_ENV)
 
     explicit_cookies = None
     if args.cookies:
@@ -938,6 +1118,7 @@ def main() -> None:
             f"  (warn below {threshold:g} GiB; 0 = off)\n"
             f"Video quality:     {f'{height}p max' if height else 'best available'}\n"
             f"Default cookies:   {DEFAULT_COOKIE_FILE}\n"
+            f"Settings file:     {settings}\n"
             f"Active cookies:    {summary}\n"
             f"URLs file:         {BASE / URLS_FILE}\n"
             f"Clean list:        {BASE / 'clean.txt'}\n"
@@ -994,7 +1175,7 @@ def main() -> None:
         print_box("No valid URLs found.\n  Paste links into urls.txt or pass them after: sd")
         return
 
-    browser = (args.browser or COOKIES_FROM_BROWSER).strip()
+    browser = (args.browser or os.environ.get(BROWSER_ENV) or COOKIES_FROM_BROWSER).strip()
     if args.no_cookies:
         browser = "none"
     elif browser.lower() == "none":
@@ -1032,7 +1213,8 @@ def main() -> None:
         f"Social Downloader v{__version__}  |  {total} URL(s) from {label}\n"
         f"  {__author__}  -  {__website__}\n"
         f"  Data: {BASE}    Clean list: {cleaned_path.name}\n"
-        f"  Downloads: {out_root}{os.sep}<site>{os.sep}"
+        f"  Downloads: {out_root}{os.sep}<site>{os.sep}\n"
+        f"  Settings: {settings}  (sd --settings)"
     )
     print(f"Quality: {f'{height}p max (picks highest available <= {height}p)' if height else 'best available'}"
           f"    Free space: {fmt_size(free_space(out_root)) if free_space(out_root) is not None else 'unknown'}"

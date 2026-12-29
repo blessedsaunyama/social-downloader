@@ -34,7 +34,7 @@ This installs **`sd`** (and the longer alias **`social-dl`**) on your PATH, plus
 | Windows | `py -m pip uninstall social-downloader` (or `& 'C:\Python314\python.exe' -m pip uninstall social-downloader`) |
 | macOS / Linux | `python3 -m pip uninstall social-downloader` |
 
-Uninstalling removes `sd` / `social-dl` only. Your links, cookies and downloaded videos stay. To remove saved folder settings on Windows:
+Uninstalling removes `sd` / `social-dl` only. Your links, cookies, `settings.txt` and downloaded videos stay. Delete `settings.txt` (`sd --settings-path`) to clear saved settings, or `sd --reset-settings --yes` to restore defaults. To remove any older Windows environment variables:
 
 ```powershell
 reg delete "HKCU\Environment" /v SOCIAL_DL_HOME /f
@@ -69,6 +69,7 @@ On macOS/Linux, delete the `export SOCIAL_DL_*` lines from `~/.bashrc` or `~/.zs
 ```powershell
 sd                                              # download everything in urls.txt
 sd https://www.facebook.com/reel/1234567890/    # download one pasted link
+sd --settings                                   # open settings.txt in your editor
 sd --edit-cookies                               # open the protected default cookies.txt
 sd --show-paths                                 # see every folder and file in use
 ```
@@ -80,6 +81,67 @@ Running from source also works: `python dl.py` (or `python3 -m social_dl.cli`).
 ---
 
 ## Folders, paths and settings
+
+### Settings file (`settings.txt`) — one file for everything
+
+All saved settings live in **one plain-text `settings.txt`** next to the protected default cookies file. You can open it in any editor, edit values by hand, or delete the file to reset everything to defaults.
+
+| OS | Settings file |
+|---|---|
+| Windows | `%APPDATA%\Social Downloader\settings.txt` (usually `C:\Users\<you>\AppData\Roaming\Social Downloader\settings.txt`) |
+| macOS / Linux | `~/.config/social-downloader/settings.txt` (`$XDG_CONFIG_HOME/social-downloader/settings.txt` if set) |
+
+```powershell
+sd --settings          # open settings.txt in Notepad / mousepad / kate / TextEdit
+sd --open-settings     # alias
+sd --edit-settings     # alias
+sd --settings-path     # print the exact path
+sd --show-settings     # print the file contents in the terminal
+sd --reset-settings    # restore defaults (asks first; add --yes to skip)
+```
+
+Every `--set-*` command updates a line in this same `settings.txt` (no separate registry/shell files). Command-line flags (e.g. `-q 1080`, `--out D:\Videos`) always override `settings.txt` for that single run.
+
+Full contents of the default `settings.txt`:
+
+```ini
+# Social Downloader settings - Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
+# Edit any value, save, and run sd. Blank = default. Delete this file to reset everything.
+# Open in editor: sd --settings   |   Show path: sd --settings-path   |   Print: sd --show-settings
+# Individual commands (--set-quality, --set-out, ...) also save into this same file.
+
+SOCIAL_DL_HOME=                 # data folder: urls.txt, cookies.txt, archive.txt, clean.txt, failed.txt
+SOCIAL_DL_DOWNLOADS=            # downloads folder (videos go in <folder>/<site>/)
+SOCIAL_DL_COOKIES=              # exact cookies.txt path (blank = local cookies, protected default, browser)
+SOCIAL_DL_EDITOR=               # editor for --edit-cookies / --settings
+SOCIAL_DL_QUALITY=720           # max video height in pixels ('best' = no cap)
+SOCIAL_DL_MIN_FREE_GIB=5        # low disk space warning in GiB (0 = off)
+SOCIAL_DL_LIMIT=                # max items per channel/playlist (blank = unlimited)
+SOCIAL_DL_AFTER=                # only items uploaded on/after YYYYMMDD
+SOCIAL_DL_BROWSER=chrome        # browser for cookies fallback ('none' disables)
+SOCIAL_DL_AUDIO=false           # audio-only MP3 (true / false)
+SOCIAL_DL_SITE=                 # force output subfolder name
+SOCIAL_DL_LIST_FILE=            # file for --list results (blank = listed.txt in data folder)
+```
+
+> Note: the real file has no inline `#` comments on value lines — edit only the part after `=`, e.g. `SOCIAL_DL_QUALITY=1080`. Delete the whole line or leave it blank to use the built-in default.
+
+**Individual `--set-*` commands** (all write into `settings.txt`):
+
+| Command | Key in `settings.txt` |
+|---|---|
+| `sd --set-home PATH` | `SOCIAL_DL_HOME` |
+| `sd --set-out PATH` | `SOCIAL_DL_DOWNLOADS` |
+| `sd --set-cookies PATH` | `SOCIAL_DL_COOKIES` |
+| `sd --set-editor CMD` | `SOCIAL_DL_EDITOR` |
+| `sd --set-quality HEIGHT` | `SOCIAL_DL_QUALITY` |
+| `sd --set-min-free GIB` | `SOCIAL_DL_MIN_FREE_GIB` |
+| `sd --set-limit N` | `SOCIAL_DL_LIMIT` |
+| `sd --set-after YYYYMMDD` | `SOCIAL_DL_AFTER` |
+| `sd --set-browser NAME` | `SOCIAL_DL_BROWSER` |
+| `sd --set-audio true\|false` | `SOCIAL_DL_AUDIO` |
+
+Settings from `settings.txt` override inherited system environment variables of the same name, so editing the file takes effect immediately — no terminal restart needed. System env vars still work as a fallback if you prefer them.
 
 ### Protected default cookies file (safe from accidental deletion)
 
@@ -140,9 +202,9 @@ sd --set-home "$HOME/reels-data"
 sd --set-out  "$HOME/Videos/social_dl"
 sd --set-cookies "$HOME/.config/social-downloader/cookies.txt"
 ```
-`--set-home` saves `SOCIAL_DL_HOME`, `--set-out` saves `SOCIAL_DL_DOWNLOADS`, and `--set-cookies` saves `SOCIAL_DL_COOKIES`. On Windows they use `setx`; on macOS/Linux they write to `~/.bashrc` or `~/.zshrc`. All take effect in **newly opened terminals**.
+`--set-home`, `--set-out` and `--set-cookies` save directly into `settings.txt` in the protected config folder (`sd --settings`) and take effect immediately. You can also edit those lines in `settings.txt` by hand.
 
-Set them by hand instead:
+Old-style environment variables still work as a fallback if you set them manually:
 
 | OS | Manual command |
 |---|---|
@@ -168,32 +230,41 @@ Flags start with `-` or `--` and can appear **before, between, or after** links.
 | `URL_OR_FILE ...` | `urls.txt` | Direct link(s), channel/profile URL(s), or text file(s) of links | `sd https://www.facebook.com/reel/123/ my_links.txt` |
 | `-h`, `--help` | — | Print full help and examples and exit | `sd -h` |
 | `--version` | — | Print version, author and website and exit | `sd --version` |
-| `-l`, `--limit N` | unlimited | Max items per channel/playlist (`--playlist-end N`) | `sd -l 20 https://www.youtube.com/@Channel/videos` |
-| `--after YYYYMMDD` | none | Only items uploaded on/after that date (`--dateafter`) | `sd --after 20260101 https://www.youtube.com/@Channel/videos` |
+| `--settings`, `--edit-settings`, `--open-settings` | — | Open `settings.txt` in an editor and exit | `sd --settings` |
+| `--settings-path` | — | Print the `settings.txt` path and exit | `sd --settings-path` |
+| `--show-settings` | — | Print the contents of `settings.txt` and exit | `sd --show-settings` |
+| `--reset-settings` | — | Restore default `settings.txt` (asks first, or `--yes`) | `sd --reset-settings --yes` |
+| `-l`, `--limit N` | unlimited (or `SOCIAL_DL_LIMIT`) | Max items per channel/playlist (`--playlist-end N`) | `sd -l 20 https://www.youtube.com/@Channel/videos` |
+| `--after YYYYMMDD` | none (or `SOCIAL_DL_AFTER`) | Only items uploaded on/after that date (`--dateafter`) | `sd --after 20260101 https://www.youtube.com/@Channel/videos` |
 | `-q`, `--quality HEIGHT` | `720` (or `SOCIAL_DL_QUALITY`) | Max video height in pixels; picks the highest available **≤ HEIGHT** (so if 720p isn't available, picks the highest lower quality); `best` / `0` = no cap | `sd -q 1080` · `sd --quality best` |
-| `--set-quality HEIGHT` | — | Permanently save the default max video height (`SOCIAL_DL_QUALITY`) and exit | `sd --set-quality 480` |
+| `--set-quality HEIGHT` | — | Save default max height into `settings.txt` and exit | `sd --set-quality 480` |
 | `--min-free GIB` | `5` (or `SOCIAL_DL_MIN_FREE_GIB`) | Free-space warning threshold; when below it, asks for a new output folder / pause / continue / quit; `0` disables | `sd --min-free 10` · `sd --min-free 0` |
-| `--set-min-free GIB` | — | Permanently save the low-space threshold (`SOCIAL_DL_MIN_FREE_GIB`) and exit | `sd --set-min-free 2.5` |
-| `--audio` | off | Extract audio only as MP3 (`-x --audio-format mp3`) | `sd --audio https://www.youtube.com/watch?v=ID` |
+| `--set-min-free GIB` | — | Save low-space threshold into `settings.txt` and exit | `sd --set-min-free 2.5` |
+| `--set-limit N` | — | Save max items per channel into `settings.txt` and exit | `sd --set-limit 20` |
+| `--set-after YYYYMMDD` | — | Save upload-date filter into `settings.txt` and exit | `sd --set-after 20260101` |
+| `--set-browser NAME` | `chrome` | Save default browser for cookies into `settings.txt` and exit | `sd --set-browser firefox` |
+| `--set-audio true\|false` | `false` | Save audio-only MP3 default into `settings.txt` and exit | `sd --set-audio true` |
+| `--set-editor CMD` | auto | Save default editor into `settings.txt` and exit | `sd --set-editor "code --wait"` |
+| `--audio` | off (or `SOCIAL_DL_AUDIO`) | Extract audio only as MP3 (`-x --audio-format mp3`) | `sd --audio https://www.youtube.com/watch?v=ID` |
 | `--list` | off | List channel items (`title \| id \| url`), print them and **append** to `listed.txt`; downloads nothing and uses no cookies | `sd --list https://www.youtube.com/@Channel/videos` |
-| `--list-file PATH` | `<data folder>/listed.txt` | Change where `--list` appends its results | `sd --list --list-file channels.txt <channel URL>` |
-| `-s`, `--site NAME` | auto from URL | Force the subfolder name under the downloads folder | `sd -s sermons https://youtube.com/@Channel/videos` |
+| `--list-file PATH` | `<data folder>/listed.txt` (or `SOCIAL_DL_LIST_FILE`) | Change where `--list` appends its results | `sd --list --list-file channels.txt <channel URL>` |
+| `-s`, `--site NAME` | auto from URL (or `SOCIAL_DL_SITE`) | Force the subfolder name under the downloads folder | `sd -s sermons https://youtube.com/@Channel/videos` |
 | `--home PATH` | local data or `SOCIAL_DL_HOME` | One-off data folder override | `sd --home D:\reels-data` |
 | `-o`, `--out PATH` | `SOCIAL_DL_DOWNLOADS` or `<data folder>/downloads` | One-off downloads folder override | `sd --out D:\Videos` |
-| `--set-home PATH` | — | Permanently save `SOCIAL_DL_HOME` and exit | `sd --set-home D:\reels-data` |
-| `--set-out PATH` | — | Permanently save `SOCIAL_DL_DOWNLOADS` and exit | `sd --set-out D:\Videos` |
+| `--set-home PATH` | — | Save data folder into `settings.txt` and exit | `sd --set-home D:\reels-data` |
+| `--set-out PATH` | — | Save downloads folder into `settings.txt` and exit | `sd --set-out D:\Videos` |
 | `--show-paths`, `--paths` | — | Print all resolved folders and files and exit | `sd --show-paths` |
 | `--open-home` | — | Open the data folder in Explorer / Finder / file manager and exit | `sd --open-home` |
 | `--open-out` | — | Open the downloads folder in Explorer / Finder / file manager and exit | `sd --open-out` |
 | `--cookies`, `--cookies-file PATH` | cookie precedence above | Use this exact `cookies.txt` for every link (one-off override) | `sd --cookies D:\cookies.txt` |
-| `--set-cookies PATH` | — | Permanently save `SOCIAL_DL_COOKIES` and exit | `sd --set-cookies D:\cookies.txt` |
+| `--set-cookies PATH` | — | Save exact cookie path into `settings.txt` and exit | `sd --set-cookies D:\cookies.txt` |
 | `--cookies-path` | — | Print the protected default `cookies.txt` path and exit | `sd --cookies-path` |
 | `--edit-cookies`, `--open-cookies` | — | Open the protected default `cookies.txt` in an editor and exit | `sd --edit-cookies` |
 | `--install-cookies`, `--save-cookies PATH` | — | Copy an exported `cookies.txt` into the protected default (backs up the old one) and exit | `sd --install-cookies C:\Downloads\cookies.txt` |
 | `--reset-cookies` | — | Clear the protected default `cookies.txt` back to the blank template | `sd --reset-cookies --yes` |
 | `--editor CMD` | Notepad / mousepad / kate / TextEdit | Editor command for `--edit-cookies`, or set `SOCIAL_DL_EDITOR` | `sd --editor "code --wait" --edit-cookies` |
 | `--yes` | off | Answer yes to confirmation prompts (e.g. `--reset-cookies --yes`) | `sd --reset-cookies --yes` |
-| `-b`, `--browser NAME` | `chrome` | Browser for cookies: `chrome`, `edge`, `firefox`, `brave`, `safari`, or `none` | `sd -b edge https://x.com/user/status/123/` |
+| `-b`, `--browser NAME` | `chrome` (or `SOCIAL_DL_BROWSER`) | Browser for cookies: `chrome`, `edge`, `firefox`, `brave`, `safari`, or `none` | `sd -b edge https://x.com/user/status/123/` |
 | `--no-cookies` | off | Ignore all cookie files and browser cookies | `sd --no-cookies https://www.youtube.com/watch?v=ID` |
 | `--collector` | — | Print the Facebook Reels browser console collector (`collect.js`) and exit | `sd --collector` |
 
@@ -258,7 +329,29 @@ sd --open-out
 sd --home D:\reels-data --out D:\Videos
 sd --home D:\reels-data --out "G:\My Drive\Downloads" https://www.facebook.com/reel/123/
 
-# Permanent defaults (take effect in a newly opened terminal)
+# Permanent defaults (saved in settings.txt, effective immediately)
+sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
+sd --set-out  "C:\Users\sauny\Videos\social_dl"
+```
+
+### Settings commands
+
+```powershell
+sd --settings                    # open settings.txt in your editor
+sd --settings-path               # print where settings.txt lives
+sd --show-settings               # print settings.txt in the terminal
+sd --reset-settings              # restore defaults (asks first)
+sd --reset-settings --yes        # restore defaults without asking
+
+# Individual settings (all saved into settings.txt)
+sd --set-quality 720
+sd --set-min-free 5
+sd --set-limit 20
+sd --set-after 20260101
+sd --set-browser chrome
+sd --set-audio false
+sd --set-editor "notepad"
+sd --set-cookies "C:\Users\sauny\AppData\Roaming\Social Downloader\cookies.txt"
 sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels"
 sd --set-out  "C:\Users\sauny\Videos\social_dl"
 ```
@@ -576,6 +669,7 @@ Protected user config folder (outside this repo):
 | File | Purpose |
 |---|---|
 | `%APPDATA%\Social Downloader\cookies.txt` / `~/.config/social-downloader/cookies.txt` | Protected default cookies file |
+| `%APPDATA%\Social Downloader\settings.txt` / `~/.config/social-downloader/settings.txt` | All saved settings (open with `sd --settings`) |
 | `cookies.bak.txt` | Automatic backup made by `--install-cookies` |
 
 Output legend: `[ OK ]` new file(s) with size and elapsed time · `[SKIP]` already in archive/downloaded · `[FAIL]` failed (saved to `failed.txt`) · `[LIST]` items appended to `listed.txt`.
@@ -599,9 +693,12 @@ These constants at the top of `cli.py` are the built-in defaults; you can edit t
 | `MIN_FREE_GIB` | `5.0` | Low-space warning threshold in GiB |
 | `QUALITY_ENV` | `SOCIAL_DL_QUALITY` | Env var set by `--set-quality` |
 | `DEFAULT_QUALITY` | `720` | Default max video height in pixels (`0` = best available) |
+| `SETTINGS_FILE` | `settings.txt` | Unified settings file name in the config folder |
+| `LIMIT_ENV` / `AFTER_ENV` / `BROWSER_ENV` | `SOCIAL_DL_LIMIT` / `SOCIAL_DL_AFTER` / `SOCIAL_DL_BROWSER` | Default item limit, date filter, cookie browser |
+| `AUDIO_ENV` / `SITE_ENV` / `LIST_FILE_ENV` | `SOCIAL_DL_AUDIO` / `SOCIAL_DL_SITE` / `SOCIAL_DL_LIST_FILE` | Default audio mode, site folder, `--list` output file |
 | `OUTPUT_TEMPLATE` | `%(id)s_%(uploader).40s_%(title).70s.%(ext)s` | Filename template (ID first for offline skip) |
 
-Environment variables: `SOCIAL_DL_HOME`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`, `SOCIAL_DL_MIN_FREE_GIB`, `SOCIAL_DL_QUALITY`.
+Environment variables (all also managed by `settings.txt`): `SOCIAL_DL_HOME`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`, `SOCIAL_DL_MIN_FREE_GIB`, `SOCIAL_DL_QUALITY`, `SOCIAL_DL_LIMIT`, `SOCIAL_DL_AFTER`, `SOCIAL_DL_BROWSER`, `SOCIAL_DL_AUDIO`, `SOCIAL_DL_SITE`, `SOCIAL_DL_LIST_FILE`.
 
 ---
 
@@ -609,12 +706,13 @@ Environment variables: `SOCIAL_DL_HOME`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_COOKI
 
 | Symptom | Fix |
 |---|---|
+| Where are my settings saved / how do I open them? | All settings are in one `settings.txt` next to the default cookies file. Run `sd --settings` to open it in Notepad / mousepad / kate / TextEdit, `sd --settings-path` to see its path, `sd --show-settings` to print it, or `sd --reset-settings --yes` to restore defaults. Deleting the file also resets everything. Individual `--set-*` commands edit this same file. |
 | Where are my default cookies? | Run `sd --cookies-path`. Paste cookies with `sd --edit-cookies`, or import an export with `sd --install-cookies PATH`. |
 | How do I open `cookies.txt` with Notepad / mousepad / kate / TextEdit? | `sd --edit-cookies` picks the right editor automatically. Manual: `notepad "%APPDATA%\Social Downloader\cookies.txt"` (Windows), `mousepad ~/.config/social-downloader/cookies.txt` or `kate ...` (Linux), `open -t ~/.config/social-downloader/cookies.txt` (macOS). |
 | Local vs default cookies? | Local `cookies.txt` / `cookies/<site>.txt` in the data folder wins over the protected default. Pass `--cookies PATH` to force an exact file. Run `sd --show-paths` to see what's active. |
 | Does `sd --list` need cookies? | No. `--list` uses **no cookies**, so public channels list fine; private or login-only channels may list empty. Results are appended to `listed.txt` (or `--list-file PATH`) as `title \| id \| url`, and `sd listed.txt` downloads them. For private channels, use `sd <channel URL>` with cookies instead. |
 | Can I paste a Facebook `/reels/` page link like a YouTube channel? | No. `yt-dlp` handles single Facebook Reel/video links, but has no extractor for a page's Reels, Videos or Posts tab — `sd` shows a hint instead of an error. Open the tab, scroll, run `sd --collector` (or paste `collect.js` in the console), then paste the copied links into `urls.txt` and run `sd`. |
-| Does this work on macOS and Linux too? | Yes, same package and `pip install` command. Folder paths use `/` instead of `\`, `--set-home` / `--set-out` / `--set-cookies` / `--set-quality` / `--set-min-free` write to `~/.bashrc` or `~/.zshrc`, and `-b` accepts the browsers installed there (`chrome`, `firefox`, `safari`, ...). On Linux, browser cookies may need `python3-keyring` and `python3-pycryptodome`. |
+| Does this work on macOS and Linux too? | Yes, same package and `pip install` command. Folder paths use `/` instead of `\`, `--set-*` commands write to `~/.config/social-downloader/settings.txt` (`sd --settings`), and `-b` accepts the browsers installed there (`chrome`, `firefox`, `safari`, ...). On Linux, browser cookies may need `python3-keyring` and `python3-pycryptodome`. |
 | `urls.txt`, `cookies.txt`, or `downloads/` is missing | No setup needed: `urls.txt` is auto-created with instructions; cookies are optional — `sd` falls back to the protected default, browser cookies (`-b chrome`), or anonymous access; downloads, `clean.txt`, `archive.txt`, and `failed.txt` are auto-created when needed. Only a missing `--home` / input file triggers the disconnected-path prompt (`Enter` retry, `w` wait, `q` quit). |
 | Low disk space / "No space left on device" | `sd` prompts automatically below 5 GiB free: paste a new folder path on another drive for the remaining items, `p` to pause, Enter to continue anyway, or `q` to quit. Adjust with `--min-free GIB`, save with `--set-min-free GIB`, or disable with `--min-free 0`. Lower the quality with `-q 480` to save space. |
 | Videos are bigger than I want / quality is too low | Default is 720p max (`-q 720`), picking the highest available ≤ 720p. Use `-q 480` or `-q 360` for smaller files, `-q 1080` / `-q 2160` for higher, `--quality best` for no cap, or `sd --set-quality HEIGHT` to save it. |
