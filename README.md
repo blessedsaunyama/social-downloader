@@ -191,6 +191,21 @@ The program is installed once; folders are resolved in this order every time you
 
 Generated files (`clean.txt`, `archive.txt`, `failed.txt`, `listed.txt`) do **not** count as local data, so running `sd` in an empty folder won't replace your saved default.
 
+**What is `HOME` (`SOCIAL_DL_HOME`) for?** It is the **data / working folder** — NOT the video folder. `sd` keeps its state there so it can deduplicate links, skip files you already have, and remember failures across runs:
+
+| File / folder in `HOME` | Why it exists |
+|---|---|
+| `urls.txt` | Default list of links (open with `sd --urls`) |
+| `clean.txt` | Auto-generated deduplicated link list for the current run |
+| `archive.txt` | Auto-generated IDs of downloaded items (used to skip them next time) |
+| `failed.txt` | Auto-generated list of failed links (`sd failed.txt` retries them) |
+| `listed.txt` | Default output of `--list` (unless `--list-file` is used) |
+| `cookies.txt`, `cookies/<site>.txt` | Optional local cookie exports (override the protected default) |
+
+Commands: `sd --set-home PATH` saves it in `settings.txt`, `sd --home PATH` overrides it for one run, `sd --open-home` opens it in your file manager, and `sd --show-paths` prints it as `Data folder:`. Note that a **current folder containing `urls.txt`, `cookies.txt`, or `cookies/` still wins** over `SOCIAL_DL_HOME`; if you never want that, set `SOCIAL_DL_URLS` and `SOCIAL_DL_COOKIES` to fixed paths in `settings.txt`.
+
+Videos are controlled separately by `SOCIAL_DL_OUT_MODE` / `SOCIAL_DL_DOWNLOADS` / `-o` (see below), settings by `settings.txt`, and protected default cookies by `%APPDATA%\Social Downloader\cookies.txt` / `~/.config/social-downloader/cookies.txt`.
+
 **Downloads root** — videos always go into `<downloads root>/<site>/` (auto subfolders like `youtube/`, `facebook/`, `x/`, `linkedin/`, `tiktok/`, `instagram/`, `vimeo/`, `reddit/`, `twitch/`, `threads/`, `pinterest/`):
 
 | Priority | Source | Where videos land |
@@ -358,6 +373,65 @@ sd --set-min-free 2.5     # save as permanent default
 sd -s sermons https://youtube.com/@SomeChannel/videos
 ```
 
+### Command combinations (real workflows)
+
+Flags can be mixed freely **before, between, or after** links; `parse_intermixed_args` handles any order. Multiple `--set-*` commands can also be saved in a single line.
+
+```powershell
+# 1) One-time full setup in a single command (all saved into settings.txt)
+sd --set-home "C:\Users\sauny\Documents\Code\scripts\reels" `
+   --set-urls "C:\Users\sauny\Documents\Code\scripts\reels\urls.txt" `
+   --set-out-mode default `
+   --set-out "C:\Users\sauny\Videos\Social Downloader" `
+   --set-quality 720 --set-min-free 5 --set-limit 20 --set-browser chrome
+
+# 2) Open urls.txt, paste links, save, close editor, then download default list
+sd --urls
+sd
+
+# 3) One-off private-channel run: custom cookies, 480p, max 10 items, since 20260101,
+#    save under D:\Videos\sermons\, warn under 3 GiB free
+sd -q 480 -l 10 --after 20260101 -o "D:\Videos" -s sermons --min-free 3 `
+   --cookies "C:\Users\sauny\Downloads\cookies.txt" `
+   https://www.youtube.com/@SomeChannel/videos
+
+# 4) Use current folder as download root for just this run, with custom urls file
+sd --out-mode current --urls-file "D:\links\batch.txt" -q 1080 --min-free 0
+
+# 5) Explicit HOME + downloads root + no cookies (public YouTube playlist, MP3 audio)
+sd --home "D:\reels-data" -o "E:\Music" --audio --no-cookies -b none `
+   https://www.youtube.com/playlist?list=PL123456789
+
+# 6) List a channel into a custom file, then download only those links at 720p
+sd --list --list-file "D:\reels-data\my-channel.txt" https://www.youtube.com/@SomeChannel/videos
+sd --home "D:\reels-data" -q 720 "D:\reels-data\my-channel.txt"
+
+# 7) Retry failed links with a different browser's cookie fallback and higher threshold
+sd failed.txt -b edge --min-free 10 --after 20260101
+
+# 8) Inspect everything, then open the settings / data / downloads folders
+sd --show-paths
+sd --show-settings
+sd --settings
+sd --urls
+sd --open-home
+sd --open-out
+
+# 9) Non-interactive reset / cookie setup (--yes skips confirmation prompts)
+sd --reset-settings --yes
+sd --install-cookies "C:\Users\sauny\Downloads\cookies.txt"
+sd --reset-cookies --yes
+```
+
+macOS / Linux equivalents use `/` paths, e.g.:
+
+```bash
+sd --set-home "$HOME/reels-data" --set-urls "$HOME/reels-data/urls.txt" \
+   --set-out-mode current --set-quality 480 --set-min-free 2.5
+sd --out "$HOME/Videos/social-downloader" --cookies "$HOME/.config/social-downloader/cookies.txt" \
+   -l 20 --after 20260101 https://www.youtube.com/@SomeChannel/videos
+```
+
 ### Video quality (720p default, adjustable)
 
 By default, `sd` downloads the best format **at or below 720p** (`bv*[height<=720]+ba/b[height<=720]/best[height<=720]/best`), balancing space and sharpness. If 720p isn't offered, yt-dlp automatically picks the **highest quality below 720p** available for that video — never something larger than 720 unless you ask for it.
@@ -420,7 +494,7 @@ By default, if the downloads drive has **less than 5 GiB free** (checked before 
 ```text
 ================================================================
 Low disk space on the downloads drive!
-  Current folder: C:\Users\sauny\Videos\social_dl
+  Current folder: C:\Users\sauny\Videos\Social Downloader
   Free space:     1.2 GB (warning below 5 GiB)
 
 Paste a new downloads folder path for the remaining items (e.g. G:\Videos),
@@ -766,6 +840,7 @@ Environment variables (all also managed by `settings.txt`): `SOCIAL_DL_HOME`, `S
 | Symptom | Fix |
 |---|---|
 | Where are my settings saved / how do I open them? | All settings are in one `settings.txt` next to the default cookies file. Run `sd --settings` to open it in Notepad / mousepad / kate / TextEdit, `sd --settings-path` to see its path, `sd --show-settings` to print it, or `sd --reset-settings --yes` to restore defaults. Deleting the file also resets everything. Individual `--set-*` commands edit this same file. |
+| What is `HOME` (`SOCIAL_DL_HOME` / `--home`) for? | It's the **data folder**, not the video folder: `urls.txt`, `clean.txt`, `failed.txt`, `archive.txt`, `listed.txt`, local `cookies.txt` / `cookies/`. `sd --set-home PATH` saves it in `settings.txt`, `sd --home PATH` overrides for one run, `sd --open-home` opens it, and `sd --show-paths` prints it as `Data folder:`. Videos go to `SOCIAL_DL_DOWNLOADS` / `SOCIAL_DL_OUT_MODE` / `-o` (`<root>/<site>/`). |
 | Where are videos saved by default / can I use the current folder? | Built-in default is `C:\Users\<you>\Videos\Social Downloader\<site>\` (macOS/Linux `~/Videos/social-downloader/<site>/`). To use the folder where you run `sd` instead: `sd --set-out-mode current` (or `--out-mode current` for one run). `-o` / `--out PATH` always overrides either for that run. |
 | How do I open `urls.txt` so I can paste links? | `sd --urls` opens it in your editor (creates it if missing). `sd --urls-path` prints the exact path. Plain `sd` always reads that file unless you pass links, a file, or `--urls-file PATH` as a parameter. Set `sd --set-urls PATH` for a fixed path that never depends on the current folder. |
 | Where are my default cookies? | Run `sd --cookies-path`. Paste cookies with `sd --edit-cookies`, or import an export with `sd --install-cookies PATH`. |
