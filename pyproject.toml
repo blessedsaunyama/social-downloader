@@ -44,4 +44,4 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-social_dl = ["collect.js"]
+social_dl = ["collect.js", "urls.example.txt", "settings.example.txt"]

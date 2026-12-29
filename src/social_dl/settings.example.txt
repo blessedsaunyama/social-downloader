@@ -1,0 +1,54 @@
+# =====================================================================
+# Social Downloader - settings.txt
+# Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
+# =====================================================================
+# HOW TO EDIT:
+#   1. Open with: sd --settings  (Notepad / mousepad / kate / TextEdit)
+#   2. Every option below is commented out (#) and uses its built-in default.
+#      To change one, remove the '# ' at the start of the line, set a value, save.
+#   3. Run sd. Changes apply immediately (no terminal restart needed).
+#   4. Delete this file or run sd --reset-settings --yes to restore this template.
+#   5. Individual commands (sd --set-quality 480, sd --set-out PATH, ...)
+#      uncomment and update the matching line in this file automatically.
+#   Paths use \ on Windows and / on macOS/Linux. Quotes are optional.
+#
+# QUICK EXAMPLES (uncomment the lines you want):
+#   SOCIAL_DL_QUALITY=480
+#   SOCIAL_DL_OUT_MODE=current
+#   SOCIAL_DL_DOWNLOADS=D:\Videos
+#   SOCIAL_DL_COOKIES=D:\cookies.txt
+# =====================================================================
+
+# --- Folders and input ---
+# Data folder: urls.txt, clean.txt, failed.txt, archive.txt, listed.txt, local cookies.txt / cookies/
+# SOCIAL_DL_HOME=C:\path\to\data-folder
+# Download root mode: default (<user>/Videos/Social Downloader) or current (folder where sd is run)
+# SOCIAL_DL_OUT_MODE=default
+# Custom downloads root (videos go in <root>/<site>/; -o / --out overrides for one run)
+# SOCIAL_DL_DOWNLOADS=C:\path\to\Videos
+# Fixed urls.txt path (open with sd --urls; blank = local urls.txt or <data folder>/urls.txt)
+# SOCIAL_DL_URLS=C:\path\to\urls.txt
+
+# --- Cookies and editor ---
+# Exact cookies.txt path (blank = local cookies, then protected default cookies.txt, then browser)
+# SOCIAL_DL_COOKIES=C:\path\to\cookies.txt
+# Editor for sd --settings, sd --urls and sd --edit-cookies (notepad, mousepad, kate, nano, ...)
+# SOCIAL_DL_EDITOR=notepad
+# Browser cookies fallback: chrome, edge, firefox, brave, safari, none
+# SOCIAL_DL_BROWSER=chrome
+
+# --- Download behavior ---
+# Max video height in pixels (default: 720; 'best' or 0 = no cap)
+# SOCIAL_DL_QUALITY=720
+# Low disk space warning threshold in GiB (default: 5; 0 disables)
+# SOCIAL_DL_MIN_FREE_GIB=5
+# Max items per channel/playlist (blank = unlimited)
+# SOCIAL_DL_LIMIT=20
+# Only items uploaded on/after YYYYMMDD (blank = all dates)
+# SOCIAL_DL_AFTER=20260101
+# Audio only as MP3 (true / false)
+# SOCIAL_DL_AUDIO=false
+# Force output subfolder name (blank = auto-detect from URL: youtube, facebook, x, ...)
+# SOCIAL_DL_SITE=youtube
+# File for sd --list results (blank = listed.txt in the data folder)
+# SOCIAL_DL_LIST_FILE=channels.txt

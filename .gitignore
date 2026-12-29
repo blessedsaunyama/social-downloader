@@ -2,7 +2,8 @@
 cookies.txt
 cookies/
 
-# Generated / local data
+# Generated / local data (real links stay local; use urls.example.txt as template)
+urls.txt
 downloads/
 archive.txt
 failed.txt

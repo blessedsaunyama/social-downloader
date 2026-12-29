@@ -74,6 +74,7 @@ sd https://www.facebook.com/reel/1234567890/    # download one pasted link
 sd --urls                                       # open urls.txt to paste links and save
 sd --settings                                   # open settings.txt in your editor
 sd --edit-cookies                               # open the protected default cookies.txt
+sd copy-collect                                 # copy Facebook Reels collector (collect.js) to clipboard
 sd --show-paths                                 # see every folder and file in use
 ```
 
@@ -105,31 +106,68 @@ sd --reset-settings    # restore defaults (asks first; add --yes to skip)
 
 Every `--set-*` command updates a line in this same `settings.txt` (no separate registry/shell files). Command-line flags (e.g. `-q 1080`, `--out D:\Videos`) always override `settings.txt` for that single run.
 
+**Every setting is included with a comment and an example value.** All lines start with `#` so that a fresh install uses built-in defaults until you **uncomment to use** the ones you want (remove the `# ` at the start of the line, set a value, save, run `sd`). Any `--set-*` command uncomments and updates the matching line for you automatically. A copy of this template is also shipped as `settings.example.txt` (in the repo and in the installed package).
+
 Full contents of the default `settings.txt`:
 
 ```ini
-# Social Downloader settings - Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
-# Edit any value, save, and run sd. Blank = default. Delete this file to reset everything.
-# Open in editor: sd --settings   |   Show path: sd --settings-path   |   Print: sd --show-settings
-# Individual commands (--set-quality, --set-out, ...) also save into this same file.
+# =====================================================================
+# Social Downloader - settings.txt
+# Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
+# =====================================================================
+# HOW TO EDIT:
+#   1. Open with: sd --settings  (Notepad / mousepad / kate / TextEdit)
+#   2. Every option below is commented out (#) and uses its built-in default.
+#      To change one, remove the '# ' at the start of the line, set a value, save.
+#   3. Run sd. Changes apply immediately (no terminal restart needed).
+#   4. Delete this file or run sd --reset-settings --yes to restore this template.
+#   5. Individual commands (sd --set-quality 480, sd --set-out PATH, ...)
+#      uncomment and update the matching line in this file automatically.
+#   Paths use \ on Windows and / on macOS/Linux. Quotes are optional.
+#
+# QUICK EXAMPLES (uncomment the lines you want):
+#   SOCIAL_DL_QUALITY=480
+#   SOCIAL_DL_OUT_MODE=current
+#   SOCIAL_DL_DOWNLOADS=D:\Videos
+#   SOCIAL_DL_COOKIES=D:\cookies.txt
+# =====================================================================
 
-SOCIAL_DL_HOME=                 # data folder: urls.txt, cookies.txt, archive.txt, clean.txt, failed.txt
-SOCIAL_DL_OUT_MODE=default      # default = <user>/Videos/<app name>, current = folder where sd is run
-SOCIAL_DL_DOWNLOADS=            # custom downloads root (blank = built-in default; -o / --out overrides)
-SOCIAL_DL_URLS=                 # exact urls.txt path (blank = local urls.txt, else <data folder>/urls.txt)
-SOCIAL_DL_COOKIES=              # exact cookies.txt path (blank = local cookies, protected default, browser)
-SOCIAL_DL_EDITOR=               # editor for --edit-cookies / --settings
-SOCIAL_DL_QUALITY=720           # max video height in pixels ('best' = no cap)
-SOCIAL_DL_MIN_FREE_GIB=5        # low disk space warning in GiB (0 = off)
-SOCIAL_DL_LIMIT=                # max items per channel/playlist (blank = unlimited)
-SOCIAL_DL_AFTER=                # only items uploaded on/after YYYYMMDD
-SOCIAL_DL_BROWSER=chrome        # browser for cookies fallback ('none' disables)
-SOCIAL_DL_AUDIO=false           # audio-only MP3 (true / false)
-SOCIAL_DL_SITE=                 # force output subfolder name
-SOCIAL_DL_LIST_FILE=            # file for --list results (blank = listed.txt in data folder)
+# --- Folders and input ---
+# Data folder: urls.txt, clean.txt, failed.txt, archive.txt, listed.txt, local cookies.txt / cookies/
+# SOCIAL_DL_HOME=C:\path\to\data-folder
+# Download root mode: default (<user>/Videos/Social Downloader) or current (folder where sd is run)
+# SOCIAL_DL_OUT_MODE=default
+# Custom downloads root (videos go in <root>/<site>/; -o / --out overrides for one run)
+# SOCIAL_DL_DOWNLOADS=C:\path\to\Videos
+# Fixed urls.txt path (open with sd --urls; blank = local urls.txt or <data folder>/urls.txt)
+# SOCIAL_DL_URLS=C:\path\to\urls.txt
+
+# --- Cookies and editor ---
+# Exact cookies.txt path (blank = local cookies, then protected default cookies.txt, then browser)
+# SOCIAL_DL_COOKIES=C:\path\to\cookies.txt
+# Editor for sd --settings, sd --urls and sd --edit-cookies (notepad, mousepad, kate, nano, ...)
+# SOCIAL_DL_EDITOR=notepad
+# Browser cookies fallback: chrome, edge, firefox, brave, safari, none
+# SOCIAL_DL_BROWSER=chrome
+
+# --- Download behavior ---
+# Max video height in pixels (default: 720; 'best' or 0 = no cap)
+# SOCIAL_DL_QUALITY=720
+# Low disk space warning threshold in GiB (default: 5; 0 disables)
+# SOCIAL_DL_MIN_FREE_GIB=5
+# Max items per channel/playlist (blank = unlimited)
+# SOCIAL_DL_LIMIT=20
+# Only items uploaded on/after YYYYMMDD (blank = all dates)
+# SOCIAL_DL_AFTER=20260101
+# Audio only as MP3 (true / false)
+# SOCIAL_DL_AUDIO=false
+# Force output subfolder name (blank = auto-detect from URL: youtube, facebook, x, ...)
+# SOCIAL_DL_SITE=youtube
+# File for sd --list results (blank = listed.txt in the data folder)
+# SOCIAL_DL_LIST_FILE=channels.txt
 ```
 
-> Note: the real file has no inline `#` comments on value lines — edit only the part after `=`, e.g. `SOCIAL_DL_QUALITY=1080`. Delete the whole line or leave it blank to use the built-in default.
+> Tip: lines starting with `#` are ignored. To activate one, uncomment it (remove `# `) and save. Comment it again or delete the line to go back to the built-in default. On older `settings.txt` files, new keys are appended as comments automatically without touching your saved values.
 
 **Individual `--set-*` commands** (all write into `settings.txt`):
 
@@ -236,6 +274,8 @@ sd --urls-file D:\my\list.txt   # one-off exact urls.txt path
 sd --set-urls "D:\reels\urls.txt"  # make a fixed urls.txt path that never depends on current folder
 ```
 
+A newly created `urls.txt` is a **comment-driven template** with instructions and example links for every major site. Every example line starts with `#` (ignored by `sd`), so nothing is downloaded by accident — **uncomment to use** any example, or paste your own links underneath. The same template is shipped as `urls.example.txt` (in the repo and in the installed package).
+
 Setting `SOCIAL_DL_URLS` in `settings.txt` means `sd --urls`, `sd --urls-path`, and plain `sd` all use that exact file from **any** folder or drive — no reliance on the current folder.
 
 Set permanent defaults once (all saved into `settings.txt`, effective immediately):
@@ -285,7 +325,7 @@ Flags start with `-` or `--` and can appear **before, between, or after** links.
 
 | Option | Default | What it does | Example |
 |---|---|---|---|
-| `URL_OR_FILE ...` | `urls.txt` | Direct link(s), channel/profile URL(s), or text file(s) of links | `sd https://www.facebook.com/reel/123/ my_links.txt` |
+| `URL_OR_FILE ...` | `urls.txt` | Direct link(s), channel/profile URL(s), or text file(s) of links; also accepts the shortcuts `copy-collect` and `collect` | `sd https://www.facebook.com/reel/123/ my_links.txt` |
 | `-h`, `--help` | — | Print full help and examples and exit | `sd -h` |
 | `--version` | — | Print version, author and website and exit | `sd --version` |
 | `--settings`, `--edit-settings`, `--open-settings` | — | Open `settings.txt` in an editor and exit | `sd --settings` |
@@ -330,7 +370,8 @@ Flags start with `-` or `--` and can appear **before, between, or after** links.
 | `--yes` | off | Answer yes to confirmation prompts (e.g. `--reset-cookies --yes`) | `sd --reset-cookies --yes` |
 | `-b`, `--browser NAME` | `chrome` (or `SOCIAL_DL_BROWSER`) | Browser for cookies: `chrome`, `edge`, `firefox`, `brave`, `safari`, or `none` | `sd -b edge https://x.com/user/status/123/` |
 | `--no-cookies` | off | Ignore all cookie files and browser cookies | `sd --no-cookies https://www.youtube.com/watch?v=ID` |
-| `--collector` | — | Print the Facebook Reels browser console collector (`collect.js`) and exit | `sd --collector` |
+| `--collector`, `--collect` | — | Print the Facebook Reels browser console collector (`collect.js`) in the terminal and exit (also `sd collect`) | `sd collect` |
+| `--copy-collect`, `--copy-collector`, `--clip-collect` | — | Copy `collect.js` to the system clipboard and exit (also `sd copy-collect`); never opens it for editing | `sd copy-collect` |
 
 ### Downloading and input
 
@@ -421,6 +462,12 @@ sd --open-out
 sd --reset-settings --yes
 sd --install-cookies "C:\Users\sauny\Downloads\cookies.txt"
 sd --reset-cookies --yes
+
+# 10) Facebook Reels tab -> copy collector to clipboard -> paste in DevTools Console ->
+#     paste collected links into urls.txt -> download
+sd copy-collect
+sd --urls
+sd
 ```
 
 macOS / Linux equivalents use `/` paths, e.g.:
@@ -575,13 +622,20 @@ sd listed.txt
 
 `--list` prints `title | id | url` and **appends** the results to `listed.txt` in your data folder (or `--list-file PATH`). Nothing is downloaded, no cookies are used, and no `downloads` folder is created. Then `sd listed.txt` downloads the video links from that file.
 
-### Help, version and collector
+### Help, version and collector (`collect.js`)
 
 ```powershell
 sd --help
 sd --version
-sd --collector
+
+# Copy the Facebook Reels browser console collector straight to your clipboard
+sd copy-collect                         # simple command (also: sd --copy-collect, --copy-collector, --clip-collect)
+
+# Or print the exact same script in the terminal to select/copy manually
+sd collect                              # simple command (also: sd --collector, --collect)
 ```
+
+`copy-collect` uses Windows `clip`, macOS `pbcopy`, or Linux `wl-copy` / `xclip` / `xsel` (with a `tkinter` fallback). It **never opens `collect.js` in an editor**, so the file cannot be edited by mistake. The collector itself is bundled inside the installed package — you don't need the source folder to use it.
 
 ---
 
@@ -691,14 +745,14 @@ The same script works in **Chrome, Edge, Firefox and Brave** on Windows, macOS a
 1. Open the Facebook **Reels** tab while logged in (e.g. `https://www.facebook.com/emberveilfilms/reels/`).
 2. Press `F12` → **Console**.
 3. If the browser warns about pasting, type `allow pasting` and press Enter first.
-4. Paste `collect.js` (or run `sd --collector` to print it) and press Enter. It scrolls through the feed, removes duplicates, and copies links to your clipboard. If `copy()` is unavailable in that browser, it prints the links so you can copy them manually.
-5. Paste into `urls.txt` and run `sd`.
+4. Run `sd copy-collect` to put `collect.js` on your clipboard (or `sd collect` to print it in the terminal), then paste into the Console and press Enter. It scrolls through the feed, removes duplicates, and copies links to your clipboard. If `copy()` is unavailable in that browser, it prints the links so you can copy them manually.
+5. Paste into `urls.txt` (`sd --urls`) and run `sd`.
 
 `sd` detects `/<page>/reels/`, `/videos/` and `/posts/` tab links and prints this hint instead of an error:
 
 ```text
 [SKIP] Facebook page tabs cannot be listed from a link.
-  Open the Reels tab in your browser, scroll, then run: sd --collector
+  Open the Reels tab in your browser, scroll, then run: sd copy-collect
   Paste the copied links into urls.txt and run: sd
 ```
 
@@ -784,7 +838,9 @@ collectReels();
 | File | Purpose |
 |---|---|
 | `dl.py` | Local launcher (uses the installed `sd` code from `src/social_dl`) |
-| `urls.txt` | Default input list of links (messy format OK) |
+| `urls.txt` | Default input list of links (messy format OK, `#` comments ignored; created locally, gitignored) |
+| `urls.example.txt` | Commented `urls.txt` template shipped with the package/repo (uncomment examples to use) |
+| `settings.example.txt` | Commented `settings.txt` template shipped with the package/repo (all settings explained) |
 | `listed.txt` | Appended by `--list`; video links from channel/playlist listings |
 | `clean.txt` | Auto-generated deduplicated URL list |
 | `failed.txt` | Auto-generated when a link fails (retry with `sd failed.txt`) |

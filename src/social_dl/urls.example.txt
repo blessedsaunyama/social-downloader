@@ -1,0 +1,28 @@
+# =====================================================================
+# Social Downloader - urls.txt
+# Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
+# =====================================================================
+# HOW TO EDIT:
+#   1. Open with: sd --urls  (Notepad / mousepad / kate / TextEdit)
+#   2. Paste links below (one per line, or messy text with many links).
+#   3. Lines starting with # are ignored (comments and examples).
+#   4. To use an example below, uncomment its line (remove the '# ' at the start).
+#   5. Save the file, then run: sd
+#   6. Plain sd always uses this file unless you pass links or a file,
+#      e.g. sd https://... / sd my_links.txt / sd --urls-file PATH
+#
+# EXAMPLES (uncomment to use):
+# https://www.facebook.com/reel/1234567890/
+# https://www.youtube.com/watch?v=dQw4w9WgXcQ
+# https://www.youtube.com/@SomeChannel/videos
+# https://www.instagram.com/reel/ABC123/
+# https://www.tiktok.com/@user/video/1234567890
+# https://x.com/user/status/1234567890
+# https://www.linkedin.com/posts/user-1234567890
+#
+# TIPS:
+#   - Channels/playlists: limit items with sd --set-limit 20 or -l 20.
+#   - Login-gated content: paste cookies with sd --edit-cookies.
+#   - Facebook Reels collector: sd copy-collect (copies collect.js to clipboard).
+#   - Deduplication, archive and failed links live in your data folder (sd --show-paths).
+# =====================================================================

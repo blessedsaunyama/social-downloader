@@ -45,39 +45,90 @@ OUT_MODE_DEFAULT = "default"
 OUT_MODE_CURRENT = "current"
 APP_DOWNLOADS_DIR = CONFIG_APP if os.name == "nt" else CONFIG_APP_LOWER
 
-SETTINGS_TEMPLATE = f"""# Social Downloader settings - Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
-# Edit any value, save, and run sd. Blank = default. Delete this file to reset everything.
-# Open in editor: sd --settings   |   Show path: sd --settings-path   |   Print: sd --show-settings
-# Individual commands (--set-quality, --set-out, ...) also save into this same file.
+SETTINGS_TEMPLATE = f"""# =====================================================================
+# Social Downloader - settings.txt
+# Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
+# =====================================================================
+# HOW TO EDIT:
+#   1. Open with: sd --settings  (Notepad / mousepad / kate / TextEdit)
+#   2. Every option below is commented out (#) and uses its built-in default.
+#      To change one, remove the '# ' at the start of the line, set a value, save.
+#   3. Run sd. Changes apply immediately (no terminal restart needed).
+#   4. Delete this file or run sd --reset-settings --yes to restore this template.
+#   5. Individual commands (sd --set-quality 480, sd --set-out PATH, ...)
+#      uncomment and update the matching line in this file automatically.
+#   Paths use \\ on Windows and / on macOS/Linux. Quotes are optional.
+#
+# QUICK EXAMPLES (uncomment the lines you want):
+#   {QUALITY_ENV}=480
+#   {OUT_MODE_ENV}=current
+#   SOCIAL_DL_DOWNLOADS=D:\\Videos
+#   {COOKIES_ENV}=D:\\cookies.txt
+# =====================================================================
 
-# Data folder for urls.txt, cookies.txt, archive.txt, clean.txt, failed.txt
-SOCIAL_DL_HOME=
-# Download root mode: default (<user>/Videos/<app name>) or current (folder where sd is run)
-{OUT_MODE_ENV}={OUT_MODE_DEFAULT}
-# Custom downloads folder (blank = built-in default above; -o / --out overrides for one run)
-SOCIAL_DL_DOWNLOADS=
+# --- Folders and input ---
+# Data folder: urls.txt, clean.txt, failed.txt, archive.txt, listed.txt, local cookies.txt / cookies/
+# SOCIAL_DL_HOME=C:\\path\\to\\data-folder
+# Download root mode: default (<user>/Videos/{APP_DOWNLOADS_DIR}) or current (folder where sd is run)
+# {OUT_MODE_ENV}={OUT_MODE_DEFAULT}
+# Custom downloads root (videos go in <root>/<site>/; -o / --out overrides for one run)
+# SOCIAL_DL_DOWNLOADS=C:\\path\\to\\Videos
+# Fixed urls.txt path (open with sd --urls; blank = local urls.txt or <data folder>/urls.txt)
+# {URLS_ENV}=C:\\path\\to\\urls.txt
+
+# --- Cookies and editor ---
 # Exact cookies.txt path (blank = local cookies, then protected default cookies.txt, then browser)
-{COOKIES_ENV}=
-# Editor used by --edit-cookies and --settings (e.g. notepad, mousepad, kate, nano)
-{EDITOR_ENV}=
-# Max video height in pixels (default: {DEFAULT_QUALITY}; 'best' for no cap)
-{QUALITY_ENV}={DEFAULT_QUALITY}
+# {COOKIES_ENV}=C:\\path\\to\\cookies.txt
+# Editor for sd --settings, sd --urls and sd --edit-cookies (notepad, mousepad, kate, nano, ...)
+# {EDITOR_ENV}=notepad
+# Browser cookies fallback: chrome, edge, firefox, brave, safari, none
+# {BROWSER_ENV}={COOKIES_FROM_BROWSER}
+
+# --- Download behavior ---
+# Max video height in pixels (default: {DEFAULT_QUALITY}; 'best' or 0 = no cap)
+# {QUALITY_ENV}={DEFAULT_QUALITY}
 # Low disk space warning threshold in GiB (default: {MIN_FREE_GIB:g}; 0 disables)
-{MIN_FREE_ENV}={MIN_FREE_GIB:g}
+# {MIN_FREE_ENV}={MIN_FREE_GIB:g}
 # Max items per channel/playlist (blank = unlimited)
-{LIMIT_ENV}=
+# {LIMIT_ENV}=20
 # Only items uploaded on/after YYYYMMDD (blank = all dates)
-{AFTER_ENV}=
-# Browser for cookies fallback (default: {COOKIES_FROM_BROWSER}; 'none' disables)
-{BROWSER_ENV}={COOKIES_FROM_BROWSER}
+# {AFTER_ENV}=20260101
 # Audio only as MP3 (true / false)
-{AUDIO_ENV}=false
-# Force output subfolder name (blank = auto-detect from URL)
-{SITE_ENV}=
-# File for --list results (blank = listed.txt in the data folder)
-{LIST_FILE_ENV}=
-# Exact urls.txt path (blank = local urls.txt, else <data folder>/urls.txt; set a fixed path to ignore current folder)
-{URLS_ENV}=
+# {AUDIO_ENV}=false
+# Force output subfolder name (blank = auto-detect from URL: youtube, facebook, x, ...)
+# {SITE_ENV}=youtube
+# File for sd --list results (blank = listed.txt in the data folder)
+# {LIST_FILE_ENV}=channels.txt
+"""
+
+URLS_TEMPLATE = """# =====================================================================
+# Social Downloader - urls.txt
+# Developed by Blessed Tanaka Saunyama (https://saunymabt.dev)
+# =====================================================================
+# HOW TO EDIT:
+#   1. Open with: sd --urls  (Notepad / mousepad / kate / TextEdit)
+#   2. Paste links below (one per line, or messy text with many links).
+#   3. Lines starting with # are ignored (comments and examples).
+#   4. To use an example below, uncomment its line (remove the '# ' at the start).
+#   5. Save the file, then run: sd
+#   6. Plain sd always uses this file unless you pass links or a file,
+#      e.g. sd https://... / sd my_links.txt / sd --urls-file PATH
+#
+# EXAMPLES (uncomment to use):
+# https://www.facebook.com/reel/1234567890/
+# https://www.youtube.com/watch?v=dQw4w9WgXcQ
+# https://www.youtube.com/@SomeChannel/videos
+# https://www.instagram.com/reel/ABC123/
+# https://www.tiktok.com/@user/video/1234567890
+# https://x.com/user/status/1234567890
+# https://www.linkedin.com/posts/user-1234567890
+#
+# TIPS:
+#   - Channels/playlists: limit items with sd --set-limit 20 or -l 20.
+#   - Login-gated content: paste cookies with sd --edit-cookies.
+#   - Facebook Reels collector: sd copy-collect (copies collect.js to clipboard).
+#   - Deduplication, archive and failed links live in your data folder (sd --show-paths).
+# =====================================================================
 """
 
 COOKIE_TEMPLATE = (
@@ -123,8 +174,12 @@ OFFLINE_MSG = (
 
 
 def clean_urls(text: str) -> list[str]:
-    """Extract unique URLs from pasted text, keeping order."""
-    found = re.findall(r"https?://[^\s\"'<>]+", text)
+    """Extract unique URLs from pasted text, keeping order; ignore # comment lines."""
+    found = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        found.extend(re.findall(r"https?://[^\s\"'<>]+", line))
     seen = set()
     urls = []
     for raw in found:
@@ -572,21 +627,17 @@ def settings_file_path(create: bool = True) -> Path:
         if create:
             # Add newly introduced keys to an older settings.txt without touching saved values
             existing = path.read_text(encoding="utf-8", errors="ignore")
-            keys = {
-                ln.split("=", 1)[0].strip()
-                for ln in existing.splitlines()
-                if "=" in ln and not ln.strip().startswith("#")
-            }
-            tpl = SETTINGS_TEMPLATE.splitlines()
+            key_re = re.compile(r"^\s*#? ?([A-Z][A-Z0-9_]*)\s*=")
+            keys = set()
+            for ln in existing.splitlines():
+                m = key_re.match(ln)
+                if m:
+                    keys.add(m.group(1))
             additions = []
-            for idx, ln in enumerate(tpl):
-                if not ln.strip() or ln.strip().startswith("#") or "=" not in ln:
-                    continue
-                key = ln.split("=", 1)[0].strip()
-                if key not in keys:
-                    if idx and tpl[idx - 1].strip().startswith("#"):
-                        additions.append(tpl[idx - 1])
-                    additions.append(ln)
+            for ln in SETTINGS_TEMPLATE.splitlines():
+                m = key_re.match(ln)
+                if m and m.group(1) not in keys:
+                    additions.append("# " + ln.lstrip("# ").strip())
             if additions:
                 with path.open("a", encoding="utf-8") as f:
                     f.write("\n" + "\n".join(additions) + "\n")
@@ -618,8 +669,10 @@ def save_setting(key: str, value, path: Path | None = None) -> None:
     except OSError:
         lines = []
     prefix = key + "="
+    # Match an active line or a single '# ' commented template line (not quick examples)
+    key_re = re.compile(r"^\s*#? ?" + re.escape(key) + r"\s*=")
     for idx, line in enumerate(lines):
-        if line.strip().startswith(prefix):
+        if key_re.match(line):
             lines[idx] = f"{prefix}{value}"
             break
     else:
@@ -813,6 +866,46 @@ def open_folder(path: Path) -> bool:
         return False
 
 
+def collector_script() -> str:
+    """Read the bundled Facebook Reels browser console collector (collect.js)."""
+    bundled = Path(__file__).resolve().parent / "collect.js"
+    if bundled.is_file():
+        return bundled.read_text(encoding="utf-8")
+    repo_copy = Path(__file__).resolve().parent.parent.parent / "collect.js"
+    return repo_copy.read_text(encoding="utf-8")
+
+
+def copy_to_clipboard(text: str) -> bool:
+    """Copy text to the system clipboard; return True on success."""
+    cmds = (
+        [["clip"]] if os.name == "nt"
+        else [["pbcopy"]] if sys.platform == "darwin"
+        else [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]]
+    )
+    for cmd in cmds:
+        if shutil.which(cmd[0]):
+            try:
+                p = subprocess.run(
+                    cmd, input=text.encode("utf-8"),
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+                )
+                if p.returncode == 0:
+                    return True
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+        root.withdraw()
+        root.clipboard_clear()
+        root.clipboard_append(text)
+        root.update()
+        root.destroy()
+        return True
+    except Exception:
+        return False
+
+
 def resolve_base(args, cwd: Path, env_home: str) -> Path:
     if args.home:
         return Path(args.home).expanduser().resolve()
@@ -843,12 +936,6 @@ def resolve_urls_path(args, base: Path) -> Path:
     """Exact urls.txt path; SOCIAL_DL_URLS / --urls-file keeps it independent of cwd."""
     raw = getattr(args, "urls_file", None) or os.environ.get(URLS_ENV, "").strip()
     return Path(raw).expanduser().resolve() if raw else base / URLS_FILE
-
-
-URLS_TEMPLATE = (
-    "# Paste any supported video / Reel / channel links here (messy format is OK).\n"
-    "# Example: https://www.facebook.com/reel/1234567890/\n"
-)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1049,8 +1136,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Answer yes to confirmation prompts (e.g. --reset-cookies --yes)",
     )
     parser.add_argument(
-        "--collector", action="store_true",
-        help="Print the Facebook Reels browser console collector (collect.js)",
+        "--collector", "--collect", action="store_true",
+        help="Print the Facebook Reels browser console collector (collect.js) in the terminal",
+    )
+    parser.add_argument(
+        "--copy-collect", "--copy-collector", "--clip-collect", action="store_true",
+        help="Copy collect.js (Facebook Reels browser console collector) to the clipboard",
     )
     parser.add_argument(
         "--version", action="version",
@@ -1062,11 +1153,29 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     global BASE, DEFAULT_COOKIE_FILE
     args = build_parser().parse_intermixed_args()
+    simple = [s.lower().replace("_", "-") for s in args.urls]
+    if simple == ["copy-collect"]:
+        args.copy_collect = True
+        args.urls = []
+    elif simple == ["collect"]:
+        args.collector = True
+        args.urls = []
     settings = settings_file_path()
     apply_settings(settings)
 
+    if args.copy_collect:
+        if copy_to_clipboard(collector_script()):
+            print("Copied collect.js to clipboard.")
+            print("Paste it into your browser DevTools Console (F12 -> Console) on the Facebook Reels tab.")
+            print("To print it in the terminal instead: sd collect  (or sd --collector)")
+        else:
+            print_box(
+                "Could not access the system clipboard.\n"
+                "  Print the script instead: sd collect  (or sd --collector)"
+            )
+        return
     if args.collector:
-        print((Path(__file__).resolve().parent / "collect.js").read_text(encoding="utf-8"))
+        print(collector_script(), end="")
         return
 
     setters = (
