@@ -44,6 +44,7 @@ reg delete "HKCU\Environment" /v SOCIAL_DL_URLS /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_COOKIES /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_QUALITY /f
 reg delete "HKCU\Environment" /v SOCIAL_DL_MIN_FREE_GIB /f
+reg delete "HKCU\Environment" /v SOCIAL_DL_JS_RUNTIME /f
 ```
 
 On macOS/Linux, delete the `export SOCIAL_DL_*` lines from `~/.bashrc` or `~/.zshrc`.
@@ -143,12 +144,14 @@ Full contents of the default `settings.txt`:
 # SOCIAL_DL_URLS=C:\path\to\urls.txt
 
 # --- Cookies and editor ---
-# Exact cookies.txt path (blank = local cookies, then protected default cookies.txt, then browser)
+# Exact cookies.txt path (blank = best match per site from local + protected default, then browser)
 # SOCIAL_DL_COOKIES=C:\path\to\cookies.txt
 # Editor for sd --settings, sd --urls and sd --edit-cookies (notepad, mousepad, kate, nano, ...)
 # SOCIAL_DL_EDITOR=notepad
 # Browser cookies fallback: chrome, edge, firefox, brave, safari, none
 # SOCIAL_DL_BROWSER=chrome
+# JS runtime for YouTube bot challenges: auto (deno/node/bun), deno, node, none
+# SOCIAL_DL_JS_RUNTIME=auto
 
 # --- Download behavior ---
 # Max video height in pixels (default: 720; 'best' or 0 = no cap)
@@ -184,6 +187,7 @@ Full contents of the default `settings.txt`:
 | `sd --set-limit N` | `SOCIAL_DL_LIMIT` |
 | `sd --set-after YYYYMMDD` | `SOCIAL_DL_AFTER` |
 | `sd --set-browser NAME` | `SOCIAL_DL_BROWSER` |
+| `sd --set-js-runtime NAME` | `SOCIAL_DL_JS_RUNTIME` |
 | `sd --set-audio true\|false` | `SOCIAL_DL_AUDIO` |
 
 Settings from `settings.txt` override inherited system environment variables of the same name, so editing the file takes effect immediately — no terminal restart needed. System env vars still work as a fallback if you prefer them.
@@ -199,20 +203,19 @@ A default `cookies.txt` is kept in a per-user app config folder, away from your 
 
 It is created automatically with a comment header the first time you run any `sd` command. Paste your exported cookies into it once and every later run uses it — no need to copy `cookies.txt` into each project folder.
 
-**Cookie precedence (first match wins):**
+**Cookie precedence (explicit path wins; otherwise best match per site):**
 
 | Priority | Source | How to set it |
 |---|---|---|
 | 1 | `--cookies PATH` (one-off exact file) | `sd --cookies D:\cookies.txt` |
 | 2 | `SOCIAL_DL_COOKIES` (saved exact file) | `sd --set-cookies D:\cookies.txt` |
-| 3 | `<data folder>/cookies/<site>.txt` | Put per-site exports in `cookies/` |
-| 4 | `<data folder>/cookies.txt` | Put an export beside `urls.txt` |
-| 5 | Protected default `cookies/<site>.txt` | Optional per-site files in the config folder |
-| 6 | Protected default `cookies.txt` | `sd --edit-cookies` or `sd --install-cookies PATH` |
-| 7 | Browser cookies | `-b chrome` (default), `-b edge`, `-b firefox`, ... |
+| 3 | Best-scoring cookie file for the **target site** among: `<data folder>/cookies/<site>.txt`, `<data folder>/cookies.txt`, protected default `cookies/<site>.txt`, protected default `cookies.txt` | `sd --edit-cookies`, `sd --install-cookies PATH`, or put per-site exports in `cookies/` |
+| 4 | Browser cookies | `-b chrome` (default), `-b edge`, `-b firefox`, ... |
 | — | No cookies | `--no-cookies` (or `--list`, which never uses cookies) |
 
-So: **local `cookies.txt` / `cookies/` in your current data folder wins if present; otherwise the protected default is used; or pass an exact path with `--cookies`.** If a file exists but has no cookie lines, `sd` continues to the next source.
+Each candidate in priority 3 is scored using the target site's domains (for example `youtube.com`, `youtu.be`, `google.com`) and logged-in session cookie names (`SID`, `LOGIN_INFO`, `c_user`, `xs`, `sessionid`, ...). The highest score wins; the listed order breaks ties. This means a Facebook-only `cookies.txt` in your data folder will **not** override full logged-in YouTube cookies in the protected default, and vice versa. A file with no cookie lines is ignored, and `sd --show-paths` prints the active source(s).
+
+> 💡 **YouTube "Sign in to confirm you're not a bot":** use logged-in YouTube cookies (not visitor/guest cookies) in the protected default or a site-specific `cookies/youtube.txt`, and leave `SOCIAL_DL_COOKIES` unset so per-site matching works. See [JS challenges](#youtube-js-challenges--bot-checks) if yt-dlp also needs a JS runtime.
 
 ### Data folder, downloads folder and `urls.txt`
 
@@ -227,7 +230,7 @@ The program is installed once; folders are resolved in this order every time you
 | 3 | `SOCIAL_DL_HOME` — saved default in `settings.txt` |
 | 4 | Current folder — creates a fresh `urls.txt` |
 
-Generated files (`clean.txt`, `archive.txt`, `failed.txt`, `listed.txt`) do **not** count as local data, so running `sd` in an empty folder won't replace your saved default.
+Generated files (`clean.txt`, `archive.txt`, `failed.txt`, `listed.txt`) do **not** count as local data, so running `sd` in an empty folder won't replace your saved default. Windows' built-in `%USERPROFILE%\Cookies` folder is also ignored (only real user `urls.txt`, `cookies.txt`, or `.txt` files inside `cookies/` count).
 
 **What is `HOME` (`SOCIAL_DL_HOME`) for?** It is the **data / working folder** — NOT the video folder. `sd` keeps its state there so it can deduplicate links, skip files you already have, and remember failures across runs:
 
@@ -238,7 +241,7 @@ Generated files (`clean.txt`, `archive.txt`, `failed.txt`, `listed.txt`) do **no
 | `archive.txt` | Auto-generated IDs of downloaded items (used to skip them next time) |
 | `failed.txt` | Auto-generated list of failed links (`sd failed.txt` retries them) |
 | `listed.txt` | Default output of `--list` (unless `--list-file` is used) |
-| `cookies.txt`, `cookies/<site>.txt` | Optional local cookie exports (override the protected default) |
+| `cookies.txt`, `cookies/<site>.txt` | Optional local cookie exports (best match per site against the protected default) |
 
 Commands: `sd --set-home PATH` saves it in `settings.txt`, `sd --home PATH` overrides it for one run, `sd --open-home` opens it in your file manager, and `sd --show-paths` prints it as `Data folder:`. Note that a **current folder containing `urls.txt`, `cookies.txt`, or `cookies/` still wins** over `SOCIAL_DL_HOME`; if you never want that, set `SOCIAL_DL_URLS` and `SOCIAL_DL_COOKIES` to fixed paths in `settings.txt`.
 
@@ -307,11 +310,13 @@ Old-style environment variables still work as a fallback if you set them manuall
 | Windows (PowerShell) | `setx SOCIAL_DL_DOWNLOADS "C:\Users\sauny\Videos\Social Downloader"` |
 | Windows (PowerShell) | `setx SOCIAL_DL_URLS "C:\Users\sauny\Documents\Code\scripts\reels\urls.txt"` |
 | Windows (PowerShell) | `setx SOCIAL_DL_COOKIES "C:\Users\sauny\AppData\Roaming\Social Downloader\cookies.txt"` |
+| Windows (PowerShell) | `setx SOCIAL_DL_JS_RUNTIME "auto"` (or `"node"`, `"none"`) |
 | macOS / Linux | `export SOCIAL_DL_HOME="$HOME/reels-data"` |
 | macOS / Linux | `export SOCIAL_DL_OUT_MODE="default"` (or `"current"`) |
 | macOS / Linux | `export SOCIAL_DL_DOWNLOADS="$HOME/Videos/social-downloader"` |
 | macOS / Linux | `export SOCIAL_DL_URLS="$HOME/reels-data/urls.txt"` |
 | macOS / Linux | `export SOCIAL_DL_COOKIES="$HOME/.config/social-downloader/cookies.txt"` |
+| macOS / Linux | `export SOCIAL_DL_JS_RUNTIME="auto"` (or `"node"`, `"none"`) |
 
 Paths are handled by Python's `pathlib`, so `\` on Windows and `/` on macOS/Linux both work.
 
@@ -345,6 +350,8 @@ Flags start with `-` or `--` and can appear **before, between, or after** links.
 | `--set-limit N` | — | Save max items per channel into `settings.txt` and exit | `sd --set-limit 20` |
 | `--set-after YYYYMMDD` | — | Save upload-date filter into `settings.txt` and exit | `sd --set-after 20260101` |
 | `--set-browser NAME` | `chrome` | Save default browser for cookies into `settings.txt` and exit | `sd --set-browser firefox` |
+| `--js-runtime NAME` | `auto` (`SOCIAL_DL_JS_RUNTIME`) | JS runtime for YouTube JS/bot challenges for this run: `auto`, `deno`, `node`, `bun`, `quickjs`, `qjs`, `none` | `sd --js-runtime node https://youtu.be/ID` |
+| `--set-js-runtime NAME` | — | Save default JS runtime into `settings.txt` and exit | `sd --set-js-runtime auto` |
 | `--set-audio true\|false` | `false` | Save audio-only MP3 default into `settings.txt` and exit | `sd --set-audio true` |
 | `--set-editor CMD` | auto | Save default editor into `settings.txt` and exit | `sd --set-editor "code --wait"` |
 | `--audio` | off (or `SOCIAL_DL_AUDIO`) | Extract audio only as MP3 (`-x --audio-format mp3`) | `sd --audio https://www.youtube.com/watch?v=ID` |
@@ -526,6 +533,7 @@ sd --set-min-free 5
 sd --set-limit 20
 sd --set-after 20260101
 sd --set-browser chrome
+sd --set-js-runtime auto
 sd --set-audio false
 sd --set-editor "notepad"
 sd --set-cookies "C:\Users\sauny\AppData\Roaming\Social Downloader\cookies.txt"
@@ -612,6 +620,22 @@ sd --no-cookies https://www.youtube.com/watch?v=ID
 
 `--editor CMD` and the `SOCIAL_DL_EDITOR` environment variable override the automatic choice.
 
+### YouTube JS challenges / bot checks
+
+Recent YouTube extractions need both **logged-in cookies** and a **JavaScript runtime** so yt-dlp can solve its proof-of-origin / `n` challenges. `sd` enables this automatically:
+
+| Setting | Default | Behavior |
+|---|---|---|
+| `SOCIAL_DL_JS_RUNTIME=auto` (or `--js-runtime auto`) | `auto` | Auto-detects `deno`, then `node`, `bun`, `quickjs`, `qjs` in `PATH`, and passes `--js-runtimes <name> --remote-components ejs:github` to yt-dlp (the solver script is downloaded from GitHub once and cached). |
+| `SOCIAL_DL_JS_RUNTIME=node` (or `--js-runtime node`) | — | Force a specific runtime. |
+| `SOCIAL_DL_JS_RUNTIME=none` (or `--js-runtime none`, `sd --set-js-runtime none`) | — | Disable the JS solver. |
+
+`sd --show-paths` prints the active `JS runtime:` (`off` if none found or disabled). If you see `No supported JavaScript runtime could be found` or `Sign in to confirm you're not a bot`:
+
+1. Make sure `SOCIAL_DL_COOKIES` is **not** pointing at a guest/other-site cookie file (comment it out in `settings.txt` so best-match per site can pick your logged-in YouTube cookies).
+2. Export fresh **logged-in** YouTube cookies (with `SID`, `LOGIN_INFO`, `HSID`, `SSID`, ...) and install them with `sd --install-cookies PATH` or put them in `<data folder>/cookies/youtube.txt`.
+3. Install a JS runtime (e.g. [Node.js](https://nodejs.org/) or [Deno](https://deno.com/)) or select one with `sd --set-js-runtime node`, then retry the URL.
+
 ### Listing channels (`--list`)
 
 ```powershell
@@ -666,7 +690,7 @@ Any equivalent cookie-export extension producing **Netscape `cookies.txt`** work
 
 ### Option B — Local cookies in your data folder
 
-If you keep a `cookies.txt` or `cookies/` folder beside `urls.txt`, `sd` uses those **before** the protected default. Per-site files win over `cookies.txt`:
+If you keep a `cookies.txt` or `cookies/` folder beside `urls.txt`, `sd` compares those with the protected default and picks the file with the best logged-in cookies for the **target site** (per-site files have priority on ties):
 
 ```text
 reels/
@@ -677,10 +701,10 @@ reels/
     tiktok.txt
     x.txt
     youtube.txt
-  cookies.txt          <- fallback for all sites
+  cookies.txt          <- fallback for sites with no better match
 ```
 
-Delete the local `cookies.txt` / `cookies/` when you want `sd` to go back to the protected default. To force your main data folder from anywhere: `sd --home "C:\Users\sauny\Documents\Code\scripts\reels"`.
+A local Facebook-only `cookies.txt` won't override logged-in YouTube cookies in the protected default; each URL picks whichever file has the strongest session cookies for its own site. Pass `--cookies PATH` (or set `SOCIAL_DL_COOKIES`) to force one exact file for every site. To force your main data folder from anywhere: `sd --home "C:\Users\sauny\Documents\Code\scripts\reels"`.
 
 ### Option C — Browser cookies, no file
 
@@ -884,10 +908,11 @@ These constants at the top of `cli.py` are the built-in defaults; you can edit t
 | `DEFAULT_QUALITY` | `720` | Default max video height in pixels (`0` = best available) |
 | `SETTINGS_FILE` | `settings.txt` | Unified settings file name in the config folder |
 | `LIMIT_ENV` / `AFTER_ENV` / `BROWSER_ENV` | `SOCIAL_DL_LIMIT` / `SOCIAL_DL_AFTER` / `SOCIAL_DL_BROWSER` | Default item limit, date filter, cookie browser |
-| `AUDIO_ENV` / `SITE_ENV` / `LIST_FILE_ENV` | `SOCIAL_DL_AUDIO` / `SOCIAL_DL_SITE` / `SOCIAL_DL_LIST_FILE` | Default audio mode, site folder, `--list` output file |
+| `AUDIO_ENV` / `SITE_ENV` / `LIST_FILE_ENV` / `JS_RUNTIME_ENV` | `SOCIAL_DL_AUDIO` / `SOCIAL_DL_SITE` / `SOCIAL_DL_LIST_FILE` / `SOCIAL_DL_JS_RUNTIME` | Default audio mode, site folder, `--list` output file, JS runtime |
+| `JS_RUNTIMES` / `SITE_DOMAINS` / `AUTH_COOKIE_NAMES` | `deno`, `node`, `bun`, `quickjs`, `qjs` / site-to-domain map / logged-in cookie names | JS auto-detection order and per-site cookie scoring |
 | `OUTPUT_TEMPLATE` | `%(id)s_%(uploader).40s_%(title).70s.%(ext)s` | Filename template (ID first for offline skip) |
 
-Environment variables (all also managed by `settings.txt`): `SOCIAL_DL_HOME`, `SOCIAL_DL_OUT_MODE`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_URLS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`, `SOCIAL_DL_MIN_FREE_GIB`, `SOCIAL_DL_QUALITY`, `SOCIAL_DL_LIMIT`, `SOCIAL_DL_AFTER`, `SOCIAL_DL_BROWSER`, `SOCIAL_DL_AUDIO`, `SOCIAL_DL_SITE`, `SOCIAL_DL_LIST_FILE`.
+Environment variables (all also managed by `settings.txt`): `SOCIAL_DL_HOME`, `SOCIAL_DL_OUT_MODE`, `SOCIAL_DL_DOWNLOADS`, `SOCIAL_DL_URLS`, `SOCIAL_DL_COOKIES`, `SOCIAL_DL_EDITOR`, `SOCIAL_DL_MIN_FREE_GIB`, `SOCIAL_DL_QUALITY`, `SOCIAL_DL_LIMIT`, `SOCIAL_DL_AFTER`, `SOCIAL_DL_BROWSER`, `SOCIAL_DL_JS_RUNTIME`, `SOCIAL_DL_AUDIO`, `SOCIAL_DL_SITE`, `SOCIAL_DL_LIST_FILE`.
 
 ---
 
@@ -901,7 +926,9 @@ Environment variables (all also managed by `settings.txt`): `SOCIAL_DL_HOME`, `S
 | How do I open `urls.txt` so I can paste links? | `sd --urls` opens it in your editor (creates it if missing). `sd --urls-path` prints the exact path. Plain `sd` always reads that file unless you pass links, a file, or `--urls-file PATH` as a parameter. Set `sd --set-urls PATH` for a fixed path that never depends on the current folder. |
 | Where are my default cookies? | Run `sd --cookies-path`. Paste cookies with `sd --edit-cookies`, or import an export with `sd --install-cookies PATH`. |
 | How do I open `cookies.txt` with Notepad / mousepad / kate / TextEdit? | `sd --edit-cookies` picks the right editor automatically. Manual: `notepad "%APPDATA%\Social Downloader\cookies.txt"` (Windows), `mousepad ~/.config/social-downloader/cookies.txt` or `kate ...` (Linux), `open -t ~/.config/social-downloader/cookies.txt` (macOS). |
-| Local vs default cookies? | Local `cookies.txt` / `cookies/<site>.txt` in the data folder wins over the protected default. Pass `--cookies PATH` to force an exact file. Run `sd --show-paths` to see what's active. |
+| Local vs default cookies? | For each URL, `sd` picks the cookie file with the best logged-in session cookies for that site among `cookies/<site>.txt`, local `cookies.txt`, protected default `cookies/<site>.txt`, and protected default `cookies.txt`. Pass `--cookies PATH` (or set `SOCIAL_DL_COOKIES`) to force one exact file for all sites. Run `sd --show-paths` to see what's active. |
+| YouTube says "Sign in to confirm you're not a bot" / "No supported JavaScript runtime"? | Make sure `SOCIAL_DL_COOKIES` isn't forcing a guest/other-site cookie file (comment it out in `settings.txt`), install **logged-in** YouTube cookies (`sd --install-cookies PATH`), and have `node` or `deno` available (`SOCIAL_DL_JS_RUNTIME=auto` by default). See [YouTube JS challenges / bot checks](#youtube-js-challenges--bot-checks). |
+| Windows console crashes with `UnicodeEncodeError: 'charmap' codec`? | Fixed: `sd` reconfigures stdout/stderr to replace unencodable characters so fullwidth colons/emoji in video titles never crash a cp1252 console. |
 | Does `sd --list` need cookies? | No. `--list` uses **no cookies**, so public channels list fine; private or login-only channels may list empty. Results are appended to `listed.txt` (or `--list-file PATH`) as `title \| id \| url`, and `sd listed.txt` downloads them. For private channels, use `sd <channel URL>` with cookies instead. |
 | Can I paste a Facebook `/reels/` page link like a YouTube channel? | No. `yt-dlp` handles single Facebook Reel/video links, but has no extractor for a page's Reels, Videos or Posts tab — `sd` shows a hint instead of an error. Open the tab, scroll, run `sd --collector` (or paste `collect.js` in the console), then paste the copied links into `urls.txt` and run `sd`. |
 | Does this work on macOS and Linux too? | Yes, same package and `pip install` command. Folder paths use `/` instead of `\`, `--set-*` commands write to `~/.config/social-downloader/settings.txt` (`sd --settings`), and `-b` accepts the browsers installed there (`chrome`, `firefox`, `safari`, ...). On Linux, browser cookies may need `python3-keyring` and `python3-pycryptodome`. |

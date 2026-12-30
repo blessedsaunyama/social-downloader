@@ -39,6 +39,8 @@ BROWSER_ENV = "SOCIAL_DL_BROWSER"
 AUDIO_ENV = "SOCIAL_DL_AUDIO"
 SITE_ENV = "SOCIAL_DL_SITE"
 LIST_FILE_ENV = "SOCIAL_DL_LIST_FILE"
+JS_RUNTIME_ENV = "SOCIAL_DL_JS_RUNTIME"
+JS_RUNTIMES = ("deno", "node", "bun", "quickjs", "qjs")
 URLS_ENV = "SOCIAL_DL_URLS"
 OUT_MODE_ENV = "SOCIAL_DL_OUT_MODE"
 OUT_MODE_DEFAULT = "default"
@@ -77,12 +79,14 @@ SETTINGS_TEMPLATE = f"""# ======================================================
 # {URLS_ENV}=C:\\path\\to\\urls.txt
 
 # --- Cookies and editor ---
-# Exact cookies.txt path (blank = local cookies, then protected default cookies.txt, then browser)
+# Exact cookies.txt path (blank = best match per site from local + protected default, then browser)
 # {COOKIES_ENV}=C:\\path\\to\\cookies.txt
 # Editor for sd --settings, sd --urls and sd --edit-cookies (notepad, mousepad, kate, nano, ...)
 # {EDITOR_ENV}=notepad
 # Browser cookies fallback: chrome, edge, firefox, brave, safari, none
 # {BROWSER_ENV}={COOKIES_FROM_BROWSER}
+# JS runtime for YouTube bot challenges: auto (deno/node/bun), deno, node, none
+# {JS_RUNTIME_ENV}=auto
 
 # --- Download behavior ---
 # Max video height in pixels (default: {DEFAULT_QUALITY}; 'best' or 0 = no cap)
@@ -165,6 +169,31 @@ SITE_NAMES = {
     "twitch.tv": "twitch",
     "linkedin.com": "linkedin",
 }
+
+SITE_DOMAINS = {
+    "facebook": ("facebook.com", "fb.com", "fb.watch"),
+    "instagram": ("instagram.com",),
+    "tiktok": ("tiktok.com",),
+    "x": ("x.com", "twitter.com"),
+    "youtube": ("youtube.com", "youtu.be", "google.com"),
+    "threads": ("threads.net", "instagram.com"),
+    "vimeo": ("vimeo.com",),
+    "reddit": ("reddit.com",),
+    "pinterest": ("pinterest.com",),
+    "twitch": ("twitch.tv",),
+    "linkedin": ("linkedin.com",),
+}
+
+# Cookie names that indicate an actual logged-in session for a site
+AUTH_COOKIE_NAMES = frozenset({
+    "SID", "HSID", "SSID", "APISID", "SAPISID", "LOGIN_INFO",
+    "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PAPISID", "__Secure-3PAPISID",
+    "__Secure-1PSIDTS", "__Secure-3PSIDTS", "SIDCC", "__Secure-3PSIDCC",
+    "c_user", "xs", "sb", "fr", "datr",
+    "sessionid", "sessionid_web", "ds_user_id", "k_token",
+    "ct0", "auth_token", "twid",
+    "apsid", "li_at", "auth",
+})
 
 OFFLINE_MSG = (
     "No internet connection detected.\n"
@@ -410,8 +439,34 @@ def has_cookie_data(path: Path) -> bool:
         return False
 
 
+def cookie_file_score(path: Path, site: str) -> int:
+    """Score a Netscape cookie file for a site (logged-in session cookies win)."""
+    domains = SITE_DOMAINS.get(site, (f"{site}.com", site))
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return 0
+    score = 0
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 7:
+            continue
+        domain = parts[0].lower().lstrip(".")
+        if not any(domain == d or domain.endswith("." + d) for d in domains):
+            continue
+        score += 5 if parts[5] in AUTH_COOKIE_NAMES else 1
+    return score
+
+
 def effective_cookie_path(url: str, explicit: Path | None) -> Path | None:
-    """Explicit path > local cookies > protected default cookies."""
+    """Explicit path wins; otherwise pick the best cookie file for this site.
+
+    Order (per-site local > local > protected per-site > protected default)
+    is used as a tie-breaker, so a Facebook-only local file never overrides
+    logged-in YouTube cookies in the protected default (and vice versa).
+    """
     if explicit is not None:
         return explicit if has_cookie_data(explicit) else None
     site = site_of(url)
@@ -421,13 +476,17 @@ def effective_cookie_path(url: str, explicit: Path | None) -> Path | None:
         config_dir() / COOKIES_DIR / f"{site}.txt",
         DEFAULT_COOKIE_FILE,
     )
+    best: Path | None = None
+    best_score = 0
     for candidate in candidates:
         try:
             if candidate.exists() and has_cookie_data(candidate):
-                return candidate
+                score = cookie_file_score(candidate, site)
+                if score > best_score:
+                    best, best_score = candidate, score
         except OSError:
             pass
-    return None
+    return best
 
 
 def cookie_args_for(url: str, browser: str, use_cookies: bool, explicit: Path | None = None) -> list[str]:
@@ -443,28 +502,29 @@ def cookie_args_for(url: str, browser: str, use_cookies: bool, explicit: Path | 
 
 
 def cookie_source_summary(explicit: Path | None) -> tuple[str, Path | None]:
-    """Describe the active cookie source for the banner."""
+    """Describe configured cookie sources; best match is chosen per site."""
     if explicit is not None:
         return f"{explicit} (explicit)", explicit
-    local_site = BASE / COOKIES_DIR
-    if local_site.is_dir():
-        files = [p for p in local_site.glob("*.txt") if has_cookie_data(p)]
-        if files:
-            return f"{local_site} (local per-site)", None
+    found = []
     for path, label in (
+        (BASE / COOKIES_DIR, "local per-site"),
         (BASE / COOKIES_FILE, "local"),
         (config_dir() / COOKIES_DIR, "default per-site"),
         (DEFAULT_COOKIE_FILE, "protected default"),
     ):
         try:
             if path.is_dir():
-                if any(has_cookie_data(p) for p in path.glob("*.txt")):
-                    return f"{path} ({label})", None
+                if any(p.is_file() and has_cookie_data(p) for p in path.glob("*.txt")):
+                    found.append(f"{path} ({label})")
             elif path.exists() and has_cookie_data(path):
-                return f"{path} ({label})", path
+                found.append(f"{path} ({label})")
         except OSError:
             pass
-    return f"empty - run sd --edit-cookies to paste cookies ({DEFAULT_COOKIE_FILE})", None
+    if not found:
+        return f"empty - run sd --edit-cookies to paste cookies ({DEFAULT_COOKIE_FILE})", None
+    if len(found) == 1:
+        return found[0], None
+    return "best match per site from " + " + ".join(found), None
 
 
 def describe_cookies(args: list[str]) -> str:
@@ -559,7 +619,7 @@ def probe_metadata(url: str, ytdlp: list[str], cookie_args: list[str], audio: bo
         "--no-playlist",
         "--no-warnings",
         "--print", "%(id)s\t%(ext)s\t%(filesize|filesize_approx)s",
-    ] + quality_args(height, audio, False) + cookie_args + [url]
+    ] + quality_args(height, audio, False) + js_runtime_args() + cookie_args + [url]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
         lines = [line for line in r.stdout.strip().splitlines() if "\t" in line]
@@ -582,8 +642,14 @@ LOCAL_DATA_MARKERS = (URLS_FILE, COOKIES_FILE, COOKIES_DIR)
 
 
 def has_local_data(folder: Path) -> bool:
+    """Only user-supplied cookie/link files count; Windows' built-in Cookies folder does not."""
     try:
-        return any((folder / name).exists() for name in LOCAL_DATA_MARKERS)
+        if (folder / URLS_FILE).is_file() or (folder / COOKIES_FILE).is_file():
+            return True
+        cookie_dir = folder / COOKIES_DIR
+        return cookie_dir.is_dir() and any(
+            p.is_file() and p.suffix.lower() == ".txt" for p in cookie_dir.iterdir()
+        )
     except OSError:
         return False
 
@@ -718,6 +784,19 @@ def parse_quality(raw) -> int:
         return 0
     m = re.search(r"(\d+)", text)
     return int(m.group(1)) if m else DEFAULT_QUALITY
+
+
+def js_runtime_args() -> list[str]:
+    """Enable yt-dlp's JS challenge solver when a supported runtime is available."""
+    wanted = os.environ.get(JS_RUNTIME_ENV, "").strip().lower()
+    if wanted in ("none", "off", "false", "0"):
+        return []
+    runtime = wanted if wanted in JS_RUNTIMES else next(
+        (name for name in JS_RUNTIMES if shutil.which(name)), ""
+    )
+    if not runtime:
+        return []
+    return ["--js-runtimes", runtime, "--remote-components", "ejs:github"]
 
 
 def quality_args(height: int, audio: bool, listing: bool) -> list[str]:
@@ -1021,6 +1100,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Save default browser for cookies into {SETTINGS_FILE} and exit",
     )
     parser.add_argument(
+        "--js-runtime", choices=(*JS_RUNTIMES, "auto", "none"), metavar="NAME",
+        help="JS runtime for YouTube challenges for this run: auto, deno, node, bun, quickjs, qjs, none",
+    )
+    parser.add_argument(
+        "--set-js-runtime", choices=(*JS_RUNTIMES, "auto", "none"), metavar="NAME",
+        help=f"Save JS runtime setting into {SETTINGS_FILE} and exit",
+    )
+    parser.add_argument(
         "--set-editor", metavar="CMD",
         help=f"Save default editor into {SETTINGS_FILE} and exit",
     )
@@ -1152,6 +1239,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     global BASE, DEFAULT_COOKIE_FILE
+    # Windows consoles often use cp1252; never crash on Unicode in video titles
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except (OSError, ValueError):
+                pass
     args = build_parser().parse_intermixed_args()
     simple = [s.lower().replace("_", "-") for s in args.urls]
     if simple == ["copy-collect"]:
@@ -1162,6 +1256,8 @@ def main() -> None:
         args.urls = []
     settings = settings_file_path()
     apply_settings(settings)
+    if args.js_runtime:
+        os.environ[JS_RUNTIME_ENV] = args.js_runtime
 
     if args.copy_collect:
         if copy_to_clipboard(collector_script()):
@@ -1187,6 +1283,7 @@ def main() -> None:
         (QUALITY_ENV, args.set_quality, lambda s: str(parse_quality(s) or "best")),
         (MIN_FREE_ENV, args.set_min_free, lambda v: f"{parse_min_free(v):g}"),
         (BROWSER_ENV, args.set_browser, lambda s: str(s).strip()),
+        (JS_RUNTIME_ENV, args.set_js_runtime, lambda s: str(s).strip().lower()),
         (EDITOR_ENV, args.set_editor, lambda s: str(s).strip()),
         (AUDIO_ENV, args.set_audio, lambda s: "true" if str(s).strip().lower() in ("1", "true", "yes", "on") else "false"),
         (LIMIT_ENV, args.set_limit, lambda v: str(v)),
@@ -1334,6 +1431,7 @@ def main() -> None:
             f"Free space:        {fmt_size(free) if free is not None else 'unknown'}"
             f"  (warn below {threshold:g} GiB; 0 = off)\n"
             f"Video quality:     {f'{height}p max' if height else 'best available'}\n"
+            f"JS runtime:        {js_runtime_args()[1] if js_runtime_args() else 'off'}\n"
             f"Default cookies:   {DEFAULT_COOKIE_FILE}\n"
             f"Settings file:     {settings}\n"
             f"Active cookies:    {summary}\n"
@@ -1565,7 +1663,7 @@ def main() -> None:
         if args.list:
             cmd += ["--flat-playlist", "--print", "%(title)s | %(id)s | %(url)s"]
 
-        cmd += cookie_args + [url]
+        cmd += js_runtime_args() + cookie_args + [url]
         if cookie_args:
             print(f"    cookies: {describe_cookies(cookie_args)}")
         t0 = time.monotonic()

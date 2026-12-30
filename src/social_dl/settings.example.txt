@@ -30,12 +30,14 @@
 # SOCIAL_DL_URLS=C:\path\to\urls.txt
 
 # --- Cookies and editor ---
-# Exact cookies.txt path (blank = local cookies, then protected default cookies.txt, then browser)
+# Exact cookies.txt path (blank = best match per site from local + protected default, then browser)
 # SOCIAL_DL_COOKIES=C:\path\to\cookies.txt
 # Editor for sd --settings, sd --urls and sd --edit-cookies (notepad, mousepad, kate, nano, ...)
 # SOCIAL_DL_EDITOR=notepad
 # Browser cookies fallback: chrome, edge, firefox, brave, safari, none
 # SOCIAL_DL_BROWSER=chrome
+# JS runtime for YouTube bot challenges: auto (deno/node/bun), deno, node, none
+# SOCIAL_DL_JS_RUNTIME=auto
 
 # --- Download behavior ---
 # Max video height in pixels (default: 720; 'best' or 0 = no cap)
